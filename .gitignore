@@ -69,3 +69,6 @@ credentials
 
 # Docker
 docker-compose.override.yml
+
+# Markdown files
+**/*.md
