@@ -39,6 +39,7 @@ export const AuthProvider = ({ children }) => {
       const response = await authAPI.getProfile();
       setUser(response.data);
       setIsAuthenticated(true);
+      return response.data;
     } catch (error) {
       console.error('Failed to fetch user profile:', error);
       // Clear invalid tokens
@@ -47,6 +48,7 @@ export const AuthProvider = ({ children }) => {
       localStorage.removeItem('refresh_token');
       setUser(null);
       setIsAuthenticated(false);
+      return null;
     } finally {
       setLoading(false);
     }
@@ -66,18 +68,32 @@ export const AuthProvider = ({ children }) => {
   };
 
   // Login user
-  const login = async (credentials) => {
+  // expectedRole: the portal role allowed to log in (patient, doctor, admin).
+  // The backend rejects mismatched roles; this check is a client-side fallback.
+  const login = async (credentials, expectedRole = null) => {
     try {
-      const response = await authAPI.login(credentials);
-      
+      const payload = expectedRole
+        ? { ...credentials, expected_role: expectedRole }
+        : credentials;
+      const response = await authAPI.login(payload);
+
       // Store tokens
       localStorage.setItem('access_token', response.data.access_token);
       localStorage.setItem('id_token', response.data.id_token);
       localStorage.setItem('refresh_token', response.data.refresh_token);
-      
+
       // Fetch user profile
-      await fetchUserProfile();
-      
+      const profile = await fetchUserProfile();
+
+      // Role mismatch fallback: revoke the session and fail with a generic message
+      if (expectedRole && profile && profile.role !== expectedRole) {
+        await logout();
+        return {
+          success: false,
+          message: 'Invalid email or password. Please check your credentials.'
+        };
+      }
+
       return { success: true };
     } catch (error) {
       return {

@@ -1,4 +1,8 @@
+import { useNavigate } from 'react-router-dom';
+
 function PublicHome() {
+  const navigate = useNavigate();
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-green-50 to-emerald-100">
       <div className="container mx-auto px-4 py-16">
@@ -19,7 +23,7 @@ function PublicHome() {
                 Book consultations, view reports, and manage your health journey
               </p>
               <button 
-              onClick={() => window.location.href = '/patient/login'}
+              onClick={() => navigate('/patient/login')}
               className="bg-emerald-600 text-white px-6 py-3 rounded-lg hover:bg-emerald-700 transition">
                 Patient Login
               </button>
@@ -33,7 +37,7 @@ function PublicHome() {
                 Manage patients, consultations, and leverage AI assistance
               </p>
               <button 
-              onClick={() => window.location.href = '/doctor/login'}
+              onClick={() => navigate('/doctor/login')}
               className="bg-emerald-600 text-white px-6 py-3 rounded-lg hover:bg-emerald-700 transition">
                 Doctor Login
               </button>
@@ -47,7 +51,7 @@ function PublicHome() {
                 System administration, user management, and analytics
               </p>
               <button 
-              onClick={() => window.location.href = '/admin/login'}
+              onClick={() => navigate('/admin/login')}
               className="bg-emerald-600 text-white px-6 py-3 rounded-lg hover:bg-emerald-700 transition">
                 Admin Login
               </button>

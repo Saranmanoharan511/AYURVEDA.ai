@@ -173,7 +173,19 @@ async def login_user(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="User account is not active"
             )
-        
+
+        # Enforce portal-specific role restriction.
+        # Return a generic auth error so the response never reveals the account's role.
+        if login_data.expected_role and role.lower() != login_data.expected_role.lower():
+            try:
+                cognito_service.logout(tokens['access_token'])
+            except Exception:
+                pass
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid email or password"
+            )
+
         # Create patient profile if it doesn't exist and user is a patient
         if db_user.role == "patient":
             from app.models.patient import Patient

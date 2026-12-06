@@ -4,7 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import apiClient from '../../services/api';
 
 function PatientDashboard() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [patient, setPatient] = useState(null);
   const [consultations, setConsultations] = useState([]);
@@ -42,6 +42,11 @@ function PatientDashboard() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/', { replace: true });
   };
 
   const handleProfileUpdate = async (e) => {
@@ -147,6 +152,12 @@ function PatientDashboard() {
                 className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-lg transition"
               >
                 Edit Profile
+              </button>
+              <button
+                onClick={handleLogout}
+                className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg transition"
+              >
+                Logout
               </button>
             </div>
           </div>

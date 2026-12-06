@@ -89,7 +89,7 @@ const PatientRegister = () => {
       setMessage({ type: 'success', text: result.message });
       // Redirect to login after successful registration
       setTimeout(() => {
-        navigate('/patient/login');
+        navigate('/patient/login', { replace: true });
       }, 2000);
     } else {
       setMessage({ type: 'error', text: result.message });

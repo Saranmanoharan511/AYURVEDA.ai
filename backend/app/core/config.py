@@ -53,6 +53,19 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "amazon.titan-embed-text-v2:0")
     EMBEDDING_DIMENSIONS: int = int(os.getenv("EMBEDDING_DIMENSIONS", "1024"))
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
+
+    # AI Chat / RAG Configuration
+    BEDROCK_RERANK_MODEL: str = os.getenv("BEDROCK_RERANK_MODEL", "amazon.rerank-v1:0")
+    RERANK_ENABLED: bool = os.getenv("RERANK_ENABLED", "True").lower() == "true"
+    RAG_CANDIDATE_POOL_SIZE: int = int(os.getenv("RAG_CANDIDATE_POOL_SIZE", "30"))
+    AI_CHAT_HISTORY_TURNS: int = int(os.getenv("AI_CHAT_HISTORY_TURNS", "10"))
+    GROUNDING_VALIDATION_ENABLED: bool = os.getenv("GROUNDING_VALIDATION_ENABLED", "True").lower() == "true"
+
+    # LangSmith Observability
+    LANGSMITH_TRACING: bool = os.getenv("LANGSMITH_TRACING", "False").lower() == "true"
+    LANGSMITH_API_KEY: str = os.getenv("LANGSMITH_API_KEY", "")
+    LANGSMITH_PROJECT: str = os.getenv("LANGSMITH_PROJECT", "ayurveda-ai-chat")
+    LANGSMITH_ENDPOINT: str = os.getenv("LANGSMITH_ENDPOINT", "")
     
     # CloudWatch Configuration
     CLOUDWATCH_LOG_GROUP: str = os.getenv("CLOUDWATCH_LOG_GROUP", "/ayurveda-ai/backend")

@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import apiClient from '../../services/api';
 
-const AIChat = () => {
+const AIChat = ({ onClose, onMinimize }) => {
   const { user } = useAuth();
   const [messages, setMessages] = useState([]);
   const [inputMessage, setInputMessage] = useState('');
@@ -33,12 +33,20 @@ const AIChat = () => {
     setInputMessage('');
     setIsLoading(true);
 
+    // Send recent history (excluding the message just added) so the
+    // backend can resolve follow-up questions like "what about his reports?"
+    const history = messages.slice(-10).map(m => ({
+      role: m.role,
+      content: m.content
+    }));
+
     try {
       const response = await apiClient.post('/api/v1/ai/chat', {
         message: inputMessage,
         patient_id: selectedPatientId,
         consultation_id: selectedConsultationId,
-        context: {}
+        context: {},
+        history
       });
 
       const aiMessage = {
@@ -93,12 +101,37 @@ const AIChat = () => {
             <p className="text-blue-100 text-sm">Powered by Amazon Bedrock</p>
           </div>
         </div>
-        <button
-          onClick={clearChat}
-          className="px-3 py-1.5 text-sm bg-white/20 hover:bg-white/30 text-white rounded-lg transition-colors"
-        >
-          Clear Chat
-        </button>
+        <div className="flex items-center space-x-2">
+          {onMinimize && (
+            <button
+              onClick={onMinimize}
+              className="p-1.5 text-white/80 hover:text-white hover:bg-white/20 rounded-lg transition-colors"
+              aria-label="Minimize chat"
+              title="Minimize"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 12h14" />
+              </svg>
+            </button>
+          )}
+          <button
+            onClick={clearChat}
+            className="px-3 py-1.5 text-sm bg-white/20 hover:bg-white/30 text-white rounded-lg transition-colors"
+          >
+            Clear Chat
+          </button>
+          {onClose && (
+            <button
+              onClick={onClose}
+              className="p-1.5 text-white/80 hover:text-white hover:bg-white/20 rounded-lg transition-colors"
+              aria-label="Close chat"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Messages Container */}

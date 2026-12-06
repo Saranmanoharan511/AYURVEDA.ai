@@ -28,7 +28,7 @@ function BookConsultation() {
     try {
       const response = await apiClient.post('/api/v1/clinical/consultations', formData);
       alert('Consultation booked successfully!');
-      navigate('/patient/dashboard');
+      navigate('/patient/dashboard', { replace: true });
     } catch (err) {
       setError('Failed to book consultation. Please try again.');
       console.error('Error booking consultation:', err);
@@ -94,7 +94,7 @@ function BookConsultation() {
                 <div className="flex space-x-4">
                   <button
                     type="button"
-                    onClick={() => navigate('/patient/dashboard')}
+                    onClick={() => navigate('/patient/dashboard', { replace: true })}
                     className="flex-1 px-4 py-3 border rounded-lg hover:bg-gray-50 transition font-medium"
                   >
                     Cancel

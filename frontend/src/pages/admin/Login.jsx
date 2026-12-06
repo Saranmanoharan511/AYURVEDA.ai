@@ -55,14 +55,14 @@ const AdminLogin = () => {
     setLoading(true);
     setMessage({ type: '', text: '' });
     
-    const result = await login(formData);
+    const result = await login(formData, 'admin');
     
     setLoading(false);
     
     if (result.success) {
       setMessage({ type: 'success', text: 'Login successful! Redirecting...' });
       setTimeout(() => {
-        navigate('/admin/dashboard');
+        navigate('/admin/dashboard', { replace: true });
       }, 1000);
     } else {
       setMessage({ type: 'error', text: result.message });

@@ -12,7 +12,6 @@ import DoctorLogin from './pages/doctor/Login'
 import ClientSearch from './pages/doctor/ClientSearch'
 import UploadReport from './pages/doctor/UploadReport'
 import AddPrescription from './pages/doctor/AddPrescription'
-import AIChat from './pages/doctor/AIChat'
 import AdminDashboard from './pages/admin/Dashboard'
 import AdminLogin from './pages/admin/Login'
 
@@ -91,14 +90,6 @@ function App() {
             element={
               <ProtectedRoute allowedRoles={['doctor']}>
                 <AddPrescription />
-              </ProtectedRoute>
-            } 
-          />
-          <Route 
-            path="/doctor/ai-chat" 
-            element={
-              <ProtectedRoute allowedRoles={['doctor']}>
-                <AIChat />
               </ProtectedRoute>
             } 
           />

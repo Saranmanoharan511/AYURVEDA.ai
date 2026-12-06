@@ -137,7 +137,7 @@ function AddPrescription() {
     try {
       await apiClient.post(`/api/v1/clinical/consultations/${consultationId}/prescriptions/generate-pdf`);
       alert('Prescription PDF generated successfully');
-      navigate('/doctor/dashboard');
+      navigate('/doctor/dashboard', { replace: true });
     } catch (err) {
       alert('Failed to generate prescription PDF');
       console.error('Error generating PDF:', err);
@@ -179,7 +179,7 @@ function AddPrescription() {
           <div className="flex justify-between items-center mb-4">
             <h1 className="text-3xl font-bold text-blue-800">Add Prescription</h1>
             <button
-              onClick={() => navigate('/doctor/dashboard')}
+              onClick={() => navigate('/doctor/dashboard', { replace: true })}
               className="text-gray-600 hover:text-gray-800"
             >
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">

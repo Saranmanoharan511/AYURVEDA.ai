@@ -34,6 +34,11 @@ class UserLogin(BaseModel):
     """Schema for user login request."""
     email: EmailStr
     password: str
+    expected_role: Optional[str] = Field(
+        default=None,
+        description="Portal the login is attempted from (patient, doctor, admin). "
+                    "If provided and it does not match the account role, login is rejected."
+    )
     
     class Config:
         json_schema_extra = {

@@ -13,21 +13,22 @@ from datetime import datetime
 # Chat Schemas
 # ============================================================================
 
+class ChatMessage(BaseModel):
+    """Single message in chat history."""
+
+    role: Literal["user", "assistant"] = Field(..., description="Message role")
+    content: str = Field(..., description="Message content")
+    timestamp: datetime = Field(default_factory=datetime.utcnow, description="Message timestamp")
+
+
 class ChatRequest(BaseModel):
     """Request schema for AI chat endpoint."""
-    
+
     message: str = Field(..., description="Doctor's question or request")
     patient_id: Optional[str] = Field(None, description="Patient ID for patient-specific queries")
     consultation_id: Optional[str] = Field(None, description="Consultation ID for consultation-specific queries")
     context: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Additional context")
-
-
-class ChatMessage(BaseModel):
-    """Single message in chat history."""
-    
-    role: Literal["user", "assistant"] = Field(..., description="Message role")
-    content: str = Field(..., description="Message content")
-    timestamp: datetime = Field(default_factory=datetime.utcnow, description="Message timestamp")
+    history: List[ChatMessage] = Field(default_factory=list, description="Recent conversation history for follow-up resolution")
 
 
 class ToolExecution(BaseModel):
@@ -58,45 +59,22 @@ class ChatResponse(BaseModel):
 
 class SQLToolRequest(BaseModel):
     """Request schema for SQL Tool."""
-    
-    query_type: Literal["patient_count", "consultation_status", "appointment_status", 
-                        "today_consultations", "monthly_stats", "patient_search", "llm_generated"] = Field(
-        ..., description="Type of SQL query to execute")
-    patient_id: Optional[str] = Field(None, description="Patient ID for patient-specific queries")
-    doctor_id: Optional[str] = Field(None, description="Doctor ID for doctor-specific queries")
+
+    patient_id: Optional[str] = Field(None, description="Patient ID for patient-specific queries (patients.id)")
+    doctor_id: Optional[str] = Field(None, description="Doctor ID for doctor-specific queries (doctors.id)")
     date_range: Optional[Dict[str, str]] = Field(None, description="Date range for queries (start_date, end_date)")
-    filters: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Additional filters (for llm_generated, include 'user_query')")
+    filters: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Query filters - must include 'user_query' (the natural-language question)")
 
 
 class SQLToolResponse(BaseModel):
     """Response schema for SQL Tool."""
-    
-    query_type: str = Field(..., description="Type of query executed")
+
     results: List[Dict[str, Any]] = Field(default_factory=list, description="Query results")
     row_count: int = Field(..., description="Number of rows returned")
     execution_time_ms: float = Field(..., description="Execution time in milliseconds")
-
-
-class PatientContextRequest(BaseModel):
-    """Request schema for Patient Context Tool."""
-    
-    patient_id: str = Field(..., description="Patient ID")
-    include_consultations: bool = Field(True, description="Include consultation history")
-    include_documents: bool = Field(True, description="Include document information")
-    include_appointments: bool = Field(True, description="Include appointment information")
-
-
-class PatientContextResponse(BaseModel):
-    """Response schema for Patient Context Tool."""
-    
-    patient_id: str = Field(..., description="Patient ID")
-    client_id: str = Field(..., description="Public client ID")
-    profile: Dict[str, Any] = Field(default_factory=dict, description="Patient profile information")
-    consultations: List[Dict[str, Any]] = Field(default_factory=list, description="Consultation history")
-    documents: List[Dict[str, Any]] = Field(default_factory=list, description="Document information")
-    appointments: List[Dict[str, Any]] = Field(default_factory=list, description="Appointment information")
-    total_consultations: int = Field(0, description="Total number of consultations")
-    total_documents: int = Field(0, description="Total number of documents")
+    executed_sql: Optional[str] = Field(
+        None, description="Exact SQL that was executed (compiled for ORM queries, generated for llm_generated)"
+    )
 
 
 class RAGToolRequest(BaseModel):
@@ -117,26 +95,6 @@ class RAGToolResponse(BaseModel):
     chunks: List[Dict[str, Any]] = Field(default_factory=list, description="Retrieved chunks")
     chunk_count: int = Field(..., description="Number of chunks retrieved")
     retrieval_time_ms: float = Field(..., description="Retrieval time in milliseconds")
-
-
-class AnalyticsToolRequest(BaseModel):
-    """Request schema for Analytics Tool."""
-    
-    metric_type: Literal["monthly_consultations", "common_conditions", "treatment_trends",
-                          "returning_patients", "city_distribution", "follow_up_counts"] = Field(
-        ..., description="Type of analytics metric")
-    doctor_id: Optional[str] = Field(None, description="Doctor ID for doctor-specific analytics")
-    date_range: Optional[Dict[str, str]] = Field(None, description="Date range for analytics")
-    limit: int = Field(10, description="Maximum number of results")
-
-
-class AnalyticsToolResponse(BaseModel):
-    """Response schema for Analytics Tool."""
-    
-    metric_type: str = Field(..., description="Type of metric calculated")
-    results: List[Dict[str, Any]] = Field(default_factory=list, description="Analytics results")
-    summary: Optional[Dict[str, Any]] = Field(None, description="Summary statistics")
-    calculation_time_ms: float = Field(..., description="Calculation time in milliseconds")
 
 
 # ============================================================================
@@ -220,15 +178,18 @@ class OrchestratorState(BaseModel):
     final_response: str = Field("", description="Final response to user")
     execution_history: List[ToolExecution] = Field(default_factory=list, description="Execution history")
     current_step: str = Field("start", description="Current step in orchestration")
+    conversation_history: List[Dict[str, str]] = Field(default_factory=list, description="Conversation history as role/content dicts")
+    standalone_query: str = Field("", description="Query resolved with conversation context for retrieval/routing")
 
 
 class OrchestrationRequest(BaseModel):
     """Request schema for AI Orchestrator."""
-    
+
     query: str = Field(..., description="User's query")
     patient_id: Optional[str] = Field(None, description="Patient ID for context")
     consultation_id: Optional[str] = Field(None, description="Consultation ID for context")
     context: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Additional context")
+    history: List[ChatMessage] = Field(default_factory=list, description="Recent conversation history")
 
 
 class OrchestrationResponse(BaseModel):

@@ -504,12 +504,24 @@ async def update_consultation_status(
         )
     
     # Update fields if provided
-    for field, value in consultation_data.model_dump(exclude_unset=True).items():
+    update_data = consultation_data.model_dump(exclude_unset=True)
+    for field, value in update_data.items():
         setattr(consultation, field, value)
-    
+
+    # Keep the linked appointment's status in sync - appointments.status
+    # follows the same state machine and must not be left stale
+    # (e.g. marking a consultation complete must also move the appointment
+    # out of MEETING_SCHEDULED).
+    if 'consultation_status' in update_data:
+        appointment = db.query(Appointment).filter(
+            Appointment.consultation_id == consultation.id
+        ).first()
+        if appointment:
+            appointment.status = update_data['consultation_status']
+
     db.commit()
     db.refresh(consultation)
-    
+
     return consultation
 
 

@@ -24,6 +24,37 @@ class IntentRouter:
     Falls back to pattern-based classification if LLM is unavailable.
     """
 
+    # Keyword patterns used for secondary-intent detection and the
+    # pattern-matching fallback classifier.
+    INTENT_PATTERNS = {
+        "sql_query": [
+            r"how many", r"count", r"number of", r"total", r"list", r"show",
+            r"patient", r"consultation", r"prescription", r"appointment", r"doctor", r"medicine",
+            # Document/report existence & listing questions are answered from
+            # the reports / patient_documents tables, not chunk content
+            r"any documents?", r"any reports?",
+            r"documents?\s+(attached|uploaded|available|on file|for|of|belonging)",
+            r"reports?\s+(attached|uploaded|available|on file|for|of|belonging)",
+            r"(attached|uploaded)\s+(documents?|reports?)"
+        ],
+        "rag_search": [
+            r"document", r"report", r"file", r"upload", r"search.*document",
+            r"what does.*say", r"mentioned", r"according to",
+            r"diagnosis", r"diagnosed",
+            r"previous\s+(diagnosis|report|result|finding|test)"
+        ],
+        "analytics": [
+            r"analytics", r"statistics", r"metrics", r"trends", r"performance",
+            r"most common", r"how often", r"rate"
+        ],
+        "patient_context": [
+            r"tell me about", r"summary", r"overview", r"profile", r"context"
+        ]
+    }
+
+    # Intents that may be added as secondary tool executions
+    SECONDARY_INTENT_WHITELIST = {"sql_query", "rag_search", "analytics"}
+
     def __init__(self):
         self.bedrock_service = BedrockService()
     
@@ -93,17 +124,63 @@ class IntentRouter:
         # Try LLM-based classification first
         if self.bedrock_service.is_available():
             try:
-                primary_intent = self._classify_intent_with_llm(query)
-                logger.info(f"[INTENT ROUTER] LLM classified intent as: {primary_intent}")
+                llm_intent = self._classify_intent_with_llm(query)
+
+                # Guard against LLM misclassification: small models sometimes
+                # pick a plausible-sounding but wrong intent. If the LLM's
+                # choice has zero keyword support while another intent is
+                # clearly supported, trust the pattern evidence instead.
+                scores = self._score_intents(query)
+                primary_intent = llm_intent
+                if scores.get(llm_intent, 0) == 0 and scores:
+                    pattern_winner = max(scores, key=scores.get)
+                    if scores[pattern_winner] >= 2:
+                        logger.info(
+                            f"[INTENT ROUTER] LLM intent '{llm_intent}' has no "
+                            f"pattern support; overriding with '{pattern_winner}'"
+                        )
+                        primary_intent = pattern_winner
+
+                logger.info(f"[INTENT ROUTER] LLM classified intent as: {llm_intent} (effective: {primary_intent})")
+                secondary = self._detect_secondary_intents(query, primary_intent)
+                logger.info(f"[INTENT ROUTER] Secondary intents: {secondary}")
                 logger.info(f"[INTENT ROUTER] === LLM INTENT CLASSIFICATION COMPLETE ===")
-                return primary_intent, 0.9, []  # High confidence for LLM classification
+                return primary_intent, 0.9, secondary
             except Exception as e:
                 logger.warning(f"[INTENT ROUTER] LLM classification failed: {str(e)}, falling back to pattern matching")
         else:
             logger.warning(f"[INTENT ROUTER] Bedrock not available, falling back to pattern matching")
 
         # Fallback to pattern-based classification
-        return self._classify_intent_with_patterns(query)
+        primary_intent, confidence, _ = self._classify_intent_with_patterns(query)
+        secondary = self._detect_secondary_intents(query, primary_intent)
+        return primary_intent, confidence, secondary
+
+    def _score_intents(self, query: str) -> Dict[str, int]:
+        """Score each intent by counting matching keyword patterns."""
+        scores = {}
+        for intent, patterns in self.INTENT_PATTERNS.items():
+            score = sum(1 for pattern in patterns if re.search(pattern, query))
+            if score > 0:
+                scores[intent] = score
+        return scores
+
+    def _detect_secondary_intents(self, query: str, primary_intent: str) -> List[str]:
+        """
+        Detect complementary intents so multi-source questions
+        (e.g. 'show me patient X's reports and consultation count')
+        trigger multiple tools.
+        """
+        scores = self._score_intents(query)
+        candidates = [
+            intent for intent, score in scores.items()
+            if intent != primary_intent
+            and intent in self.SECONDARY_INTENT_WHITELIST
+            and score >= 2
+        ]
+        # Highest scoring first, cap at 2 secondary intents
+        candidates.sort(key=lambda i: scores[i], reverse=True)
+        return candidates[:2]
 
     def _classify_intent_with_llm(self, query: str) -> str:
         """
@@ -121,13 +198,23 @@ class IntentRouter:
         logger.info(f"[INTENT ROUTER] Query for classification: {query}")
 
         prompt = f"""
-You are an intent classifier for an AI medical assistant. Classify the doctor's question into one of these intents:
+You are an intent classifier for a clinical assistant used by an Ayurveda doctor.
+Classify the doctor's question into exactly ONE intent:
 
-- sql_query: Questions about database data (patients, consultations, prescriptions, appointments, counts, lists, details, status, history in database)
-- rag_search: Questions about documents, reports, medical history in uploaded files, document content
-- analytics: Questions about statistics, trends, metrics, performance data
-- patient_context: Questions requesting comprehensive patient overview, summary, profile
-- general_question: General medical knowledge, explanations, definitions, how-to questions
+- sql_query: Questions answered from structured clinic records - patients, consultations, prescriptions, appointments, counts, lists, statuses, dates, "my patients", patient details by name or client ID, and whether documents/reports are attached or uploaded for a patient
+- rag_search: Questions about the CONTENT of uploaded documents/reports - what a document says, findings written in reports, document text
+- analytics: Aggregate statistics and trends - monthly counts, most common conditions, rates, distributions, performance over time
+- patient_context: Request for a comprehensive overview/summary/profile of one specific patient
+- general_question: General medical or Ayurveda knowledge NOT about clinic records
+
+Examples:
+- "How many patients do I have?" -> sql_query
+- "Show me consultations for AYU-000001" -> sql_query
+- "Are there any documents attached to this patient?" -> sql_query
+- "What did the lab report say about vitamin D?" -> rag_search
+- "What are the most common conditions this month?" -> analytics
+- "Tell me about patient Saran" -> patient_context
+- "What is the difference between Vata and Pitta?" -> general_question
 
 Question: "{query}"
 
@@ -174,33 +261,10 @@ Return ONLY the intent name (one of: sql_query, rag_search, analytics, patient_c
         logger.info(f"[INTENT ROUTER] Using fallback pattern-based classification")
 
         # Simplified fallback patterns
-        fallback_patterns = {
-            "sql_query": [
-                r"how many", r"count", r"number of", r"total", r"list", r"show",
-                r"patient", r"consultation", r"prescription", r"appointment", r"doctor", r"medicine"
-            ],
-            "rag_search": [
-                r"document", r"report", r"file", r"upload", r"search.*document"
-            ],
-            "analytics": [
-                r"analytics", r"statistics", r"metrics", r"trends", r"performance"
-            ],
-            "patient_context": [
-                r"tell me about", r"summary", r"overview", r"profile", r"context"
-            ]
-        }
-
-        scores = {}
-
-        for intent, patterns in fallback_patterns.items():
-            score = 0
-            for pattern in patterns:
-                if re.search(pattern, query):
-                    score += 1
-            scores[intent] = score
+        scores = self._score_intents(query)
 
         # Find the highest scoring intent
-        if not scores or max(scores.values()) == 0:
+        if not scores:
             logger.info(f"[INTENT ROUTER] Pattern matching found no matches, defaulting to general_question")
             return "general_question", 0.5, []
 
@@ -208,7 +272,7 @@ Return ONLY the intent name (one of: sql_query, rag_search, analytics, patient_c
         max_score = scores[primary_intent]
 
         # Calculate confidence
-        total_patterns = sum(len(p) for p in fallback_patterns.values())
+        total_patterns = sum(len(p) for p in self.INTENT_PATTERNS.values())
         confidence = min(max_score / max(total_patterns * 0.3, 1), 1.0)
 
         logger.info(f"[INTENT ROUTER] Pattern-based classification result: {primary_intent} (confidence: {confidence})")
@@ -229,57 +293,34 @@ Return ONLY the intent name (one of: sql_query, rag_search, analytics, patient_c
         """
         plan = []
         
-        if primary_intent == "sql_query":
-            plan.append({
-                "tool": "sql_tool",
-                "action": "execute_query",
-                "priority": 1
-            })
-        elif primary_intent == "rag_search":
-            plan.append({
-                "tool": "rag_tool",
-                "action": "retrieve",
-                "priority": 1
-            })
-        elif primary_intent == "analytics":
-            plan.append({
-                "tool": "analytics_tool",
-                "action": "calculate_metrics",
-                "priority": 1
-            })
-        elif primary_intent == "patient_context":
-            plan.append({
-                "tool": "patient_context_tool",
-                "action": "get_patient_context",
-                "priority": 1
-            })
-        
-        # Add secondary intents if they complement the primary
-        if "rag_search" in secondary_intents and primary_intent != "rag_search":
-            plan.append({
-                "tool": "rag_tool",
-                "action": "retrieve",
-                "priority": 2
-            })
-        
-        if "sql_query" in secondary_intents and primary_intent != "sql_query":
-            plan.append({
-                "tool": "sql_tool",
-                "action": "execute_query",
-                "priority": 2
-            })
-        
-        # If multiple tools are needed, mark as multi-tool
-        if len(plan) > 1:
-            plan = [
-                {
-                    "tool": "multi_tool",
-                    "action": "orchestrate",
-                    "sub_steps": plan,
-                    "priority": 1
-                }
-            ]
-        
+        # Only two tools exist: sql_tool (structured data) and rag_tool
+        # (document content). Analytics and patient-overview questions are
+        # answered through SQL; document questions can add RAG as a
+        # complementary secondary tool.
+        intent_tool_map = {
+            "sql_query": {"tool": "sql_tool", "action": "execute_query"},
+            "rag_search": {"tool": "rag_tool", "action": "retrieve"},
+            "analytics": {"tool": "sql_tool", "action": "execute_query"},
+            "patient_context": {"tool": "sql_tool", "action": "execute_query"},
+        }
+
+        # Build a flat plan: primary intent tool first, then complementary
+        # secondary-intent tools (deduplicated by tool name)
+        selected_intents = [primary_intent] + [
+            i for i in secondary_intents if i != primary_intent
+        ]
+
+        seen_tools = set()
+        priority = 1
+        for intent in selected_intents:
+            tool_spec = intent_tool_map.get(intent)
+            if not tool_spec or tool_spec["tool"] in seen_tools:
+                continue
+            seen_tools.add(tool_spec["tool"])
+            plan.append({**tool_spec, "intent": intent, "priority": priority})
+            priority += 1
+
+        # Fallback: no recognized intent -> no tools (general question path)
         return plan
     
     def _needs_patient_context(self, query: str, context: Dict[str, Any]) -> bool:
@@ -345,21 +386,6 @@ Return ONLY the intent name (one of: sql_query, rag_search, analytics, patient_c
             return name_match.group(1)
         
         return None
-    
-    def suggest_query_type(self, query: str) -> str:
-        """
-        Suggest the most appropriate query type for the SQL tool.
-        
-        Now always uses LLM-generated SQL for maximum flexibility.
-        
-        Args:
-            query: User query
-            
-        Returns:
-            Always returns "llm_generated" for LLM-based SQL generation
-        """
-        # Always use LLM-generated SQL for all queries
-        return "llm_generated"
     
     def suggest_analytics_type(self, query: str) -> str:
         """

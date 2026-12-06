@@ -55,14 +55,14 @@ const DoctorLogin = () => {
     setLoading(true);
     setMessage({ type: '', text: '' });
     
-    const result = await login(formData);
+    const result = await login(formData, 'doctor');
     
     setLoading(false);
     
     if (result.success) {
       setMessage({ type: 'success', text: 'Login successful! Redirecting...' });
       setTimeout(() => {
-        navigate('/doctor/dashboard');
+        navigate('/doctor/dashboard', { replace: true });
       }, 1000);
     } else {
       setMessage({ type: 'error', text: result.message });

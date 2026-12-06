@@ -1,35 +1,52 @@
-fastapi==0.115.0
-uvicorn[standard]==0.32.0
-pydantic==2.9.2
-pydantic-settings==2.6.0
-sqlalchemy==2.0.35
-alembic==1.13.3
+fastapi>=0.115.14
+uvicorn[standard]==0.32.1
+pydantic>=2.11
+pydantic-core>=2.33
+pydantic-settings==2.9.1
+# Required by pydantic EmailStr fields (schemas/auth.py, schemas/notifications.py)
+email-validator==2.3.0
+sqlalchemy==2.0.44
+alembic==1.14.1
 # Note: psycopg2-binary requires pg_config on Windows. Use psycopg3 or install PostgreSQL dev tools
 # For Windows development, consider using: pip install psycopg[binary] or install PostgreSQL
-psycopg2-binary==2.9.9
-boto3==1.35.29
+psycopg2-binary==2.9.13
+boto3==1.44.19  # >=1.43.117 required by litellm (guardrails-ai dependency)
 python-jose[cryptography]==3.3.0
 passlib[bcrypt]==1.7.4
-python-multipart==0.0.12
-pytest==8.3.3
-httpx==0.27.2
-slowapi==0.1.9
+python-multipart==0.0.20
+pytest==8.3.5
+httpx==0.28.1
+slowapi==0.1.10
+requests==2.32.5
 
 # JWT and JWKS support
-PyJWT==2.8.0
-cryptography==41.0.7
+PyJWT==2.10.1
+cryptography==43.0.3
 
 # pgvector support (for vector embeddings)
 # Note: pgvector extension must be installed in PostgreSQL
-pgvector==0.2.4
+pgvector==0.3.6
 
 # Embedding providers
-openai==1.3.0
-sentence-transformers==2.2.2
+# Note: sentence-transformers intentionally omitted — EMBEDDING_PROVIDER=local is unused.
+# embedding_service.py handles its absence via try/except ImportError.
+openai==1.109.1
 
 # Document extraction
 PyPDF2==3.0.1
 pdfplumber==0.10.0
 
 # PDF generation
-reportlab==4.0.7
+reportlab==4.4.10
+
+# Optional: memory profiling in workers/document_worker.py (import is guarded)
+psutil==6.1.1
+
+# Load testing (locustfile.py)
+locust==2.32.10
+
+# AI response grounding validation (Guardrails AI framework)
+guardrails-ai==0.10.2
+
+# AI chat observability / tracing
+langsmith==0.8.15

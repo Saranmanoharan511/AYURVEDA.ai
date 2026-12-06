@@ -9,8 +9,11 @@ import time
 import logging
 from typing import List, Dict, Any, Optional
 from sqlalchemy.orm import Session
+from sqlalchemy import select
 
 from app.services.rag_service import RAGService
+from app.services.rerank_service import rerank_service
+from app.core.config import settings
 from app.schemas.ai import RAGToolRequest, RAGToolResponse
 
 logger = logging.getLogger(__name__)
@@ -88,6 +91,159 @@ class RAGTool:
             logger.error(f"RAG Tool retrieval failed after {retrieval_time:.2f}ms: {str(e)}")
             raise Exception(f"RAG Tool retrieval failed: {str(e)}")
     
+    def retrieve_hybrid(
+        self,
+        query: str,
+        patient_id: Optional[str] = None,
+        doctor_id: Optional[str] = None,
+        consultation_id: Optional[str] = None,
+        document_type: Optional[str] = None,
+        top_k: int = 8,
+    ) -> RAGToolResponse:
+        """
+        Hybrid retrieval: vector + keyword search fused with RRF,
+        then reranked with Amazon Bedrock Rerank when available.
+
+        Scope resolution:
+        - patient_id given  -> search only that patient's chunks
+        - doctor_id given   -> search chunks of patients this doctor has
+                               consultations with (authorization preserved)
+        - neither           -> raises ValueError
+
+        Args:
+            query: Search query
+            patient_id: Internal patient UUID (optional)
+            doctor_id: Internal doctor/user UUID for scoped search (optional)
+            consultation_id: Optional consultation filter
+            document_type: Optional document type filter
+            top_k: Final number of chunks to return
+
+        Returns:
+            RAGToolResponse with reranked chunks
+        """
+        start_time = time.time()
+
+        patient_ids = self._resolve_patient_scope(patient_id, doctor_id)
+        if not patient_ids:
+            raise ValueError(
+                "No authorized patient scope for document retrieval. "
+                "Specify a patient or ensure the doctor has consultations."
+            )
+
+        logger.info(
+            f"RAG hybrid retrieve - Query: '{query[:80]}...', "
+            f"Scope: {len(patient_ids)} patient(s)"
+        )
+
+        candidates = self.rag_service.retrieve_hybrid_chunks(
+            query=query,
+            patient_ids=patient_ids,
+            db=self.db,
+            consultation_id=consultation_id,
+            document_type=document_type,
+            candidate_pool_size=settings.RAG_CANDIDATE_POOL_SIZE,
+        )
+
+        if not candidates:
+            retrieval_time = (time.time() - start_time) * 1000
+            return RAGToolResponse(
+                query=query,
+                chunks=[],
+                chunk_count=0,
+                retrieval_time_ms=retrieval_time
+            )
+
+        # Rerank the fused candidate pool with Bedrock Rerank.
+        # Documents are truncated to keep the rerank payload reasonable.
+        pool_size = min(len(candidates), max(top_k * 3, top_k))
+        pool = candidates[:pool_size]
+        doc_texts = [c["chunk_text"][:2000] for c in pool]
+
+        ranked = rerank_service.rerank(query, doc_texts, top_n=top_k)
+
+        if ranked:
+            # ranked: list of (index_into_pool, relevance_score)
+            ordered = []
+            for idx, score in ranked:
+                if 0 <= idx < len(pool):
+                    chunk = dict(pool[idx])
+                    chunk["similarity"] = score
+                    chunk["rerank_score"] = score
+                    ordered.append(chunk)
+            # Pad with remaining RRF-ordered candidates if rerank returned fewer
+            seen = {c["chunk_id"] for c in ordered}
+            for c in pool:
+                if len(ordered) >= top_k:
+                    break
+                if c["chunk_id"] not in seen:
+                    ordered.append(c)
+            final_chunks = ordered[:top_k]
+        else:
+            # Rerank unavailable -> fall back to RRF ordering
+            final_chunks = pool[:top_k]
+
+        formatted_chunks = [
+            {
+                "chunk_id": c["chunk_id"],
+                "chunk_text": c["chunk_text"],
+                "similarity": c.get("similarity") or c.get("rrf_score", 0.0),
+                "rerank_score": c.get("rerank_score"),
+                "rrf_score": c.get("rrf_score"),
+                "vector_rank": c.get("vector_rank"),
+                "keyword_rank": c.get("keyword_rank"),
+                "document_type": c["document_type"],
+                "source_filename": c["source_filename"],
+                "consultation_id": c["consultation_id"],
+                "patient_id": c["patient_id"],
+                "metadata": c["metadata"]
+            }
+            for c in final_chunks
+        ]
+
+        retrieval_time = (time.time() - start_time) * 1000
+        logger.info(
+            f"RAG hybrid retrieved {len(formatted_chunks)} chunks "
+            f"(rerank={'yes' if ranked else 'fallback-RRF'}) in {retrieval_time:.2f}ms"
+        )
+
+        return RAGToolResponse(
+            query=query,
+            chunks=formatted_chunks,
+            chunk_count=len(formatted_chunks),
+            retrieval_time_ms=retrieval_time
+        )
+
+    def _resolve_patient_scope(
+        self,
+        patient_id: Optional[str],
+        doctor_id: Optional[str]
+    ) -> List[str]:
+        """
+        Resolve the authorized patient scope for retrieval.
+
+        - Explicit patient_id -> just that patient
+        - doctor_id -> distinct patients the doctor has consultations with
+        """
+        if patient_id:
+            return [str(patient_id)]
+
+        if not doctor_id:
+            return []
+
+        from app.models.consultation import Consultation
+
+        try:
+            rows = self.db.execute(
+                select(Consultation.patient_id)
+                .where(Consultation.doctor_id == doctor_id)
+                .distinct()
+                .limit(500)
+            ).all()
+            return [str(row[0]) for row in rows if row[0]]
+        except Exception as e:
+            logger.error(f"Failed to resolve doctor patient scope: {e}")
+            return []
+
     def retrieve_by_client_id(self, client_id: str, query: str, top_k: int = 5) -> RAGToolResponse:
         """
         Retrieve chunks using public client ID instead of internal patient ID.

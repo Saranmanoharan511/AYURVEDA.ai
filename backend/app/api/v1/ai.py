@@ -51,16 +51,24 @@ async def chat(
         # Initialize AI Orchestrator
         orchestrator = AIOrchestrator(db)
 
-        # Add doctor_id to context
+        # Add doctor_id to context. Consultations reference doctors.id,
+        # not users.id, so resolve the Doctor record for the current user.
+        from app.models.doctor import Doctor
+        doctor = db.query(Doctor).filter(Doctor.user_id == current_user.id).first()
+
         context = request.context.copy()
-        context['doctor_id'] = str(current_user.id)
+        # Fall back to user.id (matches nothing) rather than None, so a
+        # missing Doctor record can never produce unscoped cross-doctor queries
+        context['doctor_id'] = str(doctor.id) if doctor else str(current_user.id)
+        context['user_id'] = str(current_user.id)
 
         # Create updated request
         updated_request = ChatRequest(
             message=request.message,
             patient_id=request.patient_id,
             consultation_id=request.consultation_id,
-            context=context
+            context=context,
+            history=request.history or []
         )
 
         # Execute orchestration

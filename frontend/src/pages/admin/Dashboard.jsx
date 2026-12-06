@@ -1,7 +1,11 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../contexts/AuthContext';
 import apiClient from '../../services/api';
 
 function AdminDashboard() {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('analytics');
   const [analytics, setAnalytics] = useState(null);
   const [users, setUsers] = useState([]);
@@ -15,6 +19,11 @@ function AdminDashboard() {
   useEffect(() => {
     loadDashboardData();
   }, [activeTab]);
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/', { replace: true });
+  };
 
   const loadDashboardData = async () => {
     setLoading(true);
@@ -137,9 +146,17 @@ function AdminDashboard() {
       <div className="container mx-auto px-4 py-8">
         <div className="bg-white rounded-lg shadow-lg">
           {/* Header */}
-          <div className="border-b border-gray-200 px-8 py-6">
-            <h1 className="text-3xl font-bold text-gray-800">Admin Dashboard</h1>
-            <p className="text-gray-600 mt-2">Platform administration and management</p>
+          <div className="border-b border-gray-200 px-8 py-6 flex justify-between items-center">
+            <div>
+              <h1 className="text-3xl font-bold text-gray-800">Admin Dashboard</h1>
+              <p className="text-gray-600 mt-2">Platform administration and management</p>
+            </div>
+            <button
+              onClick={handleLogout}
+              className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg transition"
+            >
+              Logout
+            </button>
           </div>
 
           {/* Tabs */}

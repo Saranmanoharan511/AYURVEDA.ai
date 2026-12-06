@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import apiClient from '../../services/api';
 
 export default function UploadDocument() {
+  const navigate = useNavigate();
   const [file, setFile] = useState(null);
   const [documentType, setDocumentType] = useState('medical_report');
   const [consultationId, setConsultationId] = useState('');
@@ -71,7 +73,17 @@ export default function UploadDocument() {
 
   return (
     <div className="max-w-2xl mx-auto p-6">
-      <h1 className="text-3xl font-bold text-teal-700 mb-6">Upload Document</h1>
+      <div className="flex justify-between items-center mb-6">
+        <h1 className="text-3xl font-bold text-teal-700">Upload Document</h1>
+        <button
+          onClick={() => navigate('/patient/dashboard', { replace: true })}
+          className="text-gray-600 hover:text-gray-800"
+        >
+          <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
 
       <div className="bg-white rounded-lg shadow-md p-6">
         {success && (

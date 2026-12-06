@@ -15,15 +15,19 @@ Key Features:
 """
 
 import logging
+import uuid
 from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session
 from sqlalchemy import func, and_, or_
-from sqlalchemy.sql import text
+from sqlalchemy.sql import text, literal_column
 from app.services.embedding_service import embedding_service
 from app.models.document_chunk import DocumentChunk
 from app.schemas.document_processing import RAGRetrievalRequest, RAGRetrievalResult, RAGRetrievalResponse
 
 logger = logging.getLogger(__name__)
+
+# Reciprocal Rank Fusion constant (standard value from the RRF paper)
+RRF_K = 60
 
 
 class RAGService:
@@ -120,13 +124,17 @@ class RAGService:
             # Use pgvector cosine similarity search
             # Convert embedding array to vector format for pgvector
             embedding_array_str = f"[{','.join(str(x) for x in query_embedding)}]"
-            
-            similarity_expr = text(
-                "1 - (embedding_vector <=> :query_embedding::vector)"
-            ).bindparams(query_embedding=embedding_array_str)
-            
+
+            # Inline the vector literal: it is generated internally from
+            # float embedding values only, so it cannot contain injection.
+            # (A :bindparam inside text() is not reliably propagated through
+            # ORM add_columns() and previously broke the vector leg.)
+            similarity_expr = literal_column(
+                f"1 - (embedding_vector <=> '{embedding_array_str}'::vector)"
+            ).label('similarity')
+
             results = base_query.add_columns(
-                similarity_expr.label('similarity')
+                similarity_expr
             ).order_by(
                 text('similarity DESC')
             ).limit(top_k).all()
@@ -354,6 +362,217 @@ class RAGService:
         
         return context
     
+    def retrieve_hybrid_chunks(
+        self,
+        query: str,
+        patient_ids: List[str],
+        db: Session,
+        consultation_id: Optional[str] = None,
+        document_type: Optional[str] = None,
+        candidate_pool_size: int = 30,
+    ) -> List[Dict[str, Any]]:
+        """
+        Hybrid retrieval combining vector similarity and full-text keyword
+        search, fused with Reciprocal Rank Fusion (RRF).
+
+        Authorization is enforced by restricting results to the provided
+        patient_ids (the doctor's own patients). Both legs contribute
+        candidates; RRF merges them so a chunk strong in either signal
+        ranks well.
+
+        Args:
+            query: Search query text
+            patient_ids: Authorized patient IDs (internal UUIDs as strings)
+            db: Database session
+            consultation_id: Optional consultation filter
+            document_type: Optional document type filter
+            candidate_pool_size: Candidates fetched per leg before fusion
+
+        Returns:
+            List of chunk dicts ordered by RRF score, each containing
+            vector_rank, keyword_rank, rrf_score and similarity fields.
+        """
+        if not query or not query.strip():
+            raise ValueError("Query cannot be empty")
+        if not patient_ids:
+            raise ValueError("At least one patient ID is required for authorization")
+
+        # Normalize to UUID objects; drop anything unparseable
+        allowed_patient_ids = []
+        for pid in patient_ids:
+            try:
+                allowed_patient_ids.append(uuid.UUID(str(pid)))
+            except (ValueError, AttributeError, TypeError):
+                logger.warning(f"Skipping invalid patient_id for hybrid retrieval: {pid}")
+        if not allowed_patient_ids:
+            raise ValueError("No valid patient IDs for authorization")
+
+        logger.info(
+            f"Hybrid retrieval - Query: '{query[:80]}...', "
+            f"Patients: {len(allowed_patient_ids)}, Pool: {candidate_pool_size}"
+        )
+
+        vector_ranked = self._vector_search_leg(
+            query, allowed_patient_ids, db,
+            consultation_id, document_type, candidate_pool_size
+        )
+        keyword_ranked = self._keyword_search_leg(
+            query, allowed_patient_ids, db,
+            consultation_id, document_type, candidate_pool_size
+        )
+
+        # Reciprocal Rank Fusion over both ranked lists
+        fused: Dict[Any, Dict[str, Any]] = {}
+        for rank, chunk in enumerate(vector_ranked, start=1):
+            entry = fused.setdefault(chunk.id, self._chunk_entry(chunk))
+            entry["vector_rank"] = rank
+            entry["similarity"] = chunk._hybrid_similarity
+            entry["rrf_score"] += 1.0 / (RRF_K + rank)
+
+        for rank, chunk in enumerate(keyword_ranked, start=1):
+            entry = fused.setdefault(chunk.id, self._chunk_entry(chunk))
+            entry["keyword_rank"] = rank
+            entry["rrf_score"] += 1.0 / (RRF_K + rank)
+
+        candidates = sorted(fused.values(), key=lambda c: c["rrf_score"], reverse=True)
+        logger.info(
+            f"Hybrid retrieval complete: {len(vector_ranked)} vector + "
+            f"{len(keyword_ranked)} keyword candidates -> {len(candidates)} fused"
+        )
+        return candidates
+
+    def _chunk_entry(self, chunk: DocumentChunk) -> Dict[str, Any]:
+        """Build the candidate dict for a chunk."""
+        return {
+            "chunk_id": str(chunk.id),
+            "document_id": str(chunk.document_id),
+            "patient_id": str(chunk.patient_id),
+            "consultation_id": str(chunk.consultation_id) if chunk.consultation_id else None,
+            "chunk_index": chunk.chunk_index,
+            "chunk_text": chunk.chunk_text,
+            "similarity": None,
+            "vector_rank": None,
+            "keyword_rank": None,
+            "rrf_score": 0.0,
+            "source_filename": chunk.source_filename,
+            "document_type": chunk.document_type,
+            "metadata": chunk.chunk_metadata,
+        }
+
+    def _authorized_chunk_query(
+        self,
+        db: Session,
+        patient_ids: List[uuid.UUID],
+        consultation_id: Optional[str],
+        document_type: Optional[str],
+        require_embedding: bool = False,
+    ):
+        """Base DocumentChunk query restricted to authorized patients."""
+        query = db.query(DocumentChunk).filter(
+            DocumentChunk.patient_id.in_(patient_ids)
+        )
+        if consultation_id:
+            try:
+                query = query.filter(DocumentChunk.consultation_id == uuid.UUID(str(consultation_id)))
+            except (ValueError, AttributeError, TypeError):
+                query = query.filter(DocumentChunk.consultation_id == consultation_id)
+        if document_type:
+            query = query.filter(DocumentChunk.document_type == document_type)
+        if require_embedding:
+            query = query.filter(DocumentChunk.embedding_vector.isnot(None))
+        return query
+
+    def _vector_search_leg(
+        self,
+        query: str,
+        patient_ids: List[uuid.UUID],
+        db: Session,
+        consultation_id: Optional[str],
+        document_type: Optional[str],
+        limit: int,
+    ) -> List[DocumentChunk]:
+        """Vector similarity leg of hybrid retrieval (pgvector cosine)."""
+        try:
+            query_embedding = self.embedding_service.generate_embedding(query)
+            if not query_embedding:
+                logger.warning("Vector leg skipped: no query embedding")
+                return []
+
+            embedding_array_str = f"[{','.join(str(x) for x in query_embedding)}]"
+            similarity_expr = literal_column(
+                f"1 - (embedding_vector <=> '{embedding_array_str}'::vector)"
+            ).label("similarity")
+
+            base_query = self._authorized_chunk_query(
+                db, patient_ids, consultation_id, document_type, require_embedding=True
+            )
+            rows = (
+                base_query
+                .add_columns(similarity_expr)
+                .order_by(text("similarity DESC"))
+                .limit(limit)
+                .all()
+            )
+
+            chunks = []
+            for row in rows:
+                chunk = row[0]
+                try:
+                    chunk._hybrid_similarity = float(row.similarity)
+                except (AttributeError, TypeError, ValueError):
+                    chunk._hybrid_similarity = 0.0
+                chunks.append(chunk)
+            return chunks
+        except Exception as e:
+            logger.warning(f"Vector search leg failed, continuing with keyword leg only: {e}")
+            return []
+
+    def _keyword_search_leg(
+        self,
+        query: str,
+        patient_ids: List[uuid.UUID],
+        db: Session,
+        consultation_id: Optional[str],
+        document_type: Optional[str],
+        limit: int,
+    ) -> List[DocumentChunk]:
+        """Full-text keyword leg of hybrid retrieval (Postgres tsvector)."""
+        base_query = self._authorized_chunk_query(
+            db, patient_ids, consultation_id, document_type
+        )
+
+        try:
+            # PostgreSQL full-text search with ts_rank ordering
+            tsvector = func.to_tsvector('english', DocumentChunk.chunk_text)
+            tsquery = func.plainto_tsquery('english', query)
+            rank_expr = func.ts_rank(tsvector, tsquery)
+            rows = (
+                base_query
+                .filter(tsvector.op('@@')(tsquery))
+                .order_by(rank_expr.desc())
+                .limit(limit)
+                .all()
+            )
+            return list(rows)
+        except Exception as e:
+            logger.warning(f"tsvector keyword leg failed, falling back to ILIKE: {e}")
+
+        # ILIKE fallback: OR over meaningful query terms
+        keyword_conditions = []
+        for word in query.lower().split():
+            if len(word) > 3:
+                keyword_conditions.append(
+                    DocumentChunk.chunk_text.ilike(f'%{word}%')
+                )
+        if not keyword_conditions:
+            return []
+        return list(
+            base_query.filter(or_(*keyword_conditions))
+            .order_by(DocumentChunk.created_at.desc())
+            .limit(limit)
+            .all()
+        )
+
     def verify_patient_access(
         self,
         chunk_id: str,

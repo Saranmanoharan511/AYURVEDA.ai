@@ -9,16 +9,13 @@ from unittest.mock import Mock, MagicMock, patch
 from sqlalchemy.orm import Session
 
 from app.services.sql_tool import SQLTool
-from app.services.patient_context_tool import PatientContextTool
 from app.services.rag_tool import RAGTool
-from app.services.analytics_tool import AnalyticsTool
 from app.services.intent_router import IntentRouter
 from app.services.bedrock_service import BedrockService
 from app.services.guardrails_service import GuardrailsService
 from app.services.ai_orchestrator import AIOrchestrator
 from app.schemas.ai import (
-    SQLToolRequest, PatientContextRequest, RAGToolRequest,
-    AnalyticsToolRequest, IntentRouterRequest
+    SQLToolRequest, RAGToolRequest, IntentRouterRequest
 )
 
 
@@ -39,41 +36,134 @@ class TestSQLTool:
         """Test SQL Tool initialization."""
         assert sql_tool.db is not None
     
-    def test_patient_count_query(self, sql_tool, mock_db):
-        """Test patient count query."""
-        mock_result = Mock()
-        mock_result.scalar.return_value = 10
-        mock_db.execute.return_value = mock_result
-        
-        request = SQLToolRequest(query_type="patient_count")
-        result = sql_tool.execute_query(request)
-        assert result is not None
-        assert result.row_count == 1
-    
-    def test_llm_generated_query_invalid_sql(self, sql_tool):
-        """Test that invalid SQL is rejected by safety validation."""
-        request = SQLToolRequest(
-            query_type="llm_generated",
-            filters={"user_query": "drop table patients"}
-        )
-        
-        # This should raise an exception due to safety validation
+    def test_execute_query_requires_user_query(self, sql_tool):
+        """execute_query must fail fast without a user_query."""
+        request = SQLToolRequest(filters={})
         with pytest.raises(Exception):
             sql_tool.execute_query(request)
-    
+
+    def test_execute_query_rejects_unsafe_sql(self, sql_tool):
+        """LLM-generated SQL failing safety validation must not execute."""
+        sql_tool._generate_sql_with_llm = Mock(return_value="DROP TABLE patients")
+        sql_tool._execute_safe_sql = Mock()
+
+        request = SQLToolRequest(filters={"user_query": "drop table patients"})
+        with pytest.raises(Exception):
+            sql_tool.execute_query(request)
+        sql_tool._execute_safe_sql.assert_not_called()
+
+    def test_self_healing_retry(self, sql_tool):
+        """A failed first SQL attempt is retried once with error feedback."""
+        sql_tool._generate_sql_with_llm = Mock(side_effect=[
+            "SELECT bad_column FROM patients",   # attempt 1: execution fails
+            "SELECT COUNT(*) FROM patients",     # attempt 2: succeeds
+        ])
+        sql_tool._execute_safe_sql = Mock(side_effect=[
+            Exception("column bad_column does not exist"),
+            ([{"count": 2}], "SELECT COUNT(*) FROM patients LIMIT 200;"),
+        ])
+
+        request = SQLToolRequest(filters={"user_query": "how many patients?"})
+        response = sql_tool.execute_query(request)
+
+        assert response.results == [{"count": 2}]
+        assert response.executed_sql == "SELECT COUNT(*) FROM patients LIMIT 200;"
+        assert sql_tool._generate_sql_with_llm.call_count == 2
+        # Second generation received the error feedback
+        assert "does not exist" in sql_tool._generate_sql_with_llm.call_args_list[1][0][2]
+
+    def test_executed_sql_populated(self, sql_tool):
+        """Responses must carry the exact SQL that ran."""
+        sql_tool._generate_sql_with_llm = Mock(return_value="SELECT COUNT(*) FROM patients")
+        sql_tool._execute_safe_sql = Mock(return_value=(
+            [{"count": 5}], "SELECT COUNT(*) FROM patients LIMIT 200;"
+        ))
+
+        request = SQLToolRequest(filters={"user_query": "how many patients?"})
+        response = sql_tool.execute_query(request)
+
+        assert response.executed_sql == "SELECT COUNT(*) FROM patients LIMIT 200;"
+        assert response.results == [{"count": 5}]
+        # No mutable side-channel state
+        assert not hasattr(sql_tool, "last_executed_sql")
+
     def test_sql_safety_validation(self, sql_tool):
         """Test SQL safety validation."""
         # Valid SELECT query
         assert sql_tool._validate_sql_safety("SELECT * FROM patients")
-        
+
         # Invalid DROP query
         assert not sql_tool._validate_sql_safety("DROP TABLE patients")
-        
+
         # Invalid DELETE query
         assert not sql_tool._validate_sql_safety("DELETE FROM patients")
-        
+
         # Invalid INSERT query
         assert not sql_tool._validate_sql_safety("INSERT INTO patients VALUES (...)")
+
+    def test_sql_safety_rejects_cte_and_stacked(self, sql_tool):
+        """CTEs and stacked statements must be rejected."""
+        assert not sql_tool._validate_sql_safety(
+            "WITH x AS (SELECT 1) SELECT * FROM x"
+        )
+        assert not sql_tool._validate_sql_safety("SELECT 1; SELECT 2")
+        assert not sql_tool._validate_sql_safety("SELECT * INTO tmp FROM patients")
+        assert not sql_tool._validate_sql_safety("SELECT pg_sleep(10)")
+
+    def test_sql_safety_rejects_sensitive_tables_and_columns(self, sql_tool):
+        """Sensitive tables/columns must be rejected."""
+        assert not sql_tool._validate_sql_safety("SELECT * FROM users")
+        assert not sql_tool._validate_sql_safety("SELECT cognito_sub FROM users")
+        assert not sql_tool._validate_sql_safety("SELECT password FROM patients")
+        assert not sql_tool._validate_sql_safety("SELECT * FROM information_schema.tables")
+
+    def test_authorization_scope_enforcement(self, sql_tool):
+        """Generated SQL must be scoped to doctor_id / patient_id when provided."""
+        doctor_id = "123e4567-e89b-12d3-a456-426614174000"
+        patient_id = "223e4567-e89b-12d3-a456-426614174000"
+
+        # Missing doctor scope -> rejected
+        request = SQLToolRequest(doctor_id=doctor_id)
+        err = sql_tool._enforce_authorization_scope(
+            "SELECT * FROM consultations", request, "show consultations"
+        )
+        assert err is not None and "doctor" in err.lower()
+
+        # Doctor scope present -> OK
+        assert sql_tool._enforce_authorization_scope(
+            f"SELECT * FROM consultations WHERE doctor_id = '{doctor_id}'",
+            request, "show consultations"
+        ) is None
+
+        # Patient scope via client_id in query -> OK
+        request = SQLToolRequest(patient_id=patient_id)
+        assert sql_tool._enforce_authorization_scope(
+            "SELECT * FROM consultations c JOIN patients p ON c.patient_id = p.id "
+            "WHERE p.client_id = 'AYU-000001'",
+            request, "show consultations for AYU-000001"
+        ) is None
+
+        # Patient scope missing entirely -> rejected
+        err = sql_tool._enforce_authorization_scope(
+            "SELECT * FROM consultations", request, "show consultations"
+        )
+        assert err is not None and "patient" in err.lower()
+
+    def test_serialize_value_preserves_types(self, sql_tool):
+        """Native types must be preserved (ISO strings, UUID->str, Decimal->float)."""
+        from datetime import date, time
+        from decimal import Decimal
+
+        assert sql_tool._serialize_value(5) == 5
+        assert sql_tool._serialize_value(2.5) == 2.5
+        assert sql_tool._serialize_value(True) is True
+        assert sql_tool._serialize_value(None) is None
+        assert sql_tool._serialize_value(date(2026, 1, 15)) == "2026-01-15"
+        assert sql_tool._serialize_value(time(9, 30)) == "09:30:00"
+        assert sql_tool._serialize_value(Decimal("3.14")) == 3.14
+        import uuid as _uuid
+        uid = _uuid.uuid4()
+        assert sql_tool._serialize_value(uid) == str(uid)
 
 
 class TestIntentRouter:
@@ -124,24 +214,12 @@ class TestIntentRouter:
         client_id = router.extract_patient_reference("How many patients today?")
         assert client_id is None
     
-    def test_suggest_query_type_patient_count(self):
-        """Test suggesting query type for patient count (always LLM-generated)."""
-        router = IntentRouter()
-        query_type = router.suggest_query_type("How many patients do I have?")
-        assert query_type == "llm_generated"
-    
-    def test_suggest_query_type_today_consultations(self):
-        """Test suggesting query type for today's consultations (always LLM-generated)."""
-        router = IntentRouter()
-        query_type = router.suggest_query_type("Show me today's consultations")
-        assert query_type == "llm_generated"
-    
     def test_suggest_analytics_type_monthly(self):
         """Test suggesting analytics type for monthly stats."""
         router = IntentRouter()
         metric_type = router.suggest_analytics_type("Show me monthly consultation stats")
         assert metric_type == "monthly_consultations"
-    
+
     def test_suggest_analytics_type_common_conditions(self):
         """Test suggesting analytics type for common conditions."""
         router = IntentRouter()
@@ -312,8 +390,8 @@ class TestAIOrchestrator:
                     ]
                 },
                 "sql": {
-                    "query_type": "patient_count",
-                    "row_count": 10
+                    "row_count": 10,
+                    "executed_sql": "SELECT COUNT(*) FROM patients;"
                 }
             }
         )
@@ -375,10 +453,11 @@ class TestAISchemas:
     def test_sql_tool_request_schema(self):
         """Test SQLToolRequest schema validation."""
         request = SQLToolRequest(
-            query_type="patient_count",
-            doctor_id="123"
+            doctor_id="123",
+            filters={"user_query": "how many patients?"}
         )
-        assert request.query_type == "patient_count"
+        assert request.doctor_id == "123"
+        assert request.filters["user_query"] == "how many patients?"
     
     def test_rag_tool_request_schema(self):
         """Test RAGToolRequest schema validation."""
@@ -389,11 +468,3 @@ class TestAISchemas:
         )
         assert request.query == "previous diagnosis"
         assert request.top_k == 5
-    
-    def test_analytics_tool_request_schema(self):
-        """Test AnalyticsToolRequest schema validation."""
-        request = AnalyticsToolRequest(
-            metric_type="monthly_consultations",
-            limit=10
-        )
-        assert request.metric_type == "monthly_consultations"

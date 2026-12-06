@@ -7,6 +7,7 @@ This service provides AI safety controls to prevent medical diagnosing and ensur
 
 import os
 import json
+import re
 from typing import Dict, Any, List, Optional
 import boto3
 from botocore.exceptions import ClientError
@@ -74,35 +75,34 @@ class GuardrailsService:
             Tuple of (is_valid, blocked_reasons, filtered_text)
         """
         blocked_reasons = []
-        
-        # Check for medical diagnosis attempts
+
+        # Check for the AI attempting to diagnose (not merely reporting
+        # a diagnosis that exists in the records)
         if config.medical_diagnosis_blocked:
-            diagnosis_keywords = [
-                "diagnose",
-                "diagnosis",
-                "you have",
-                "patient has",
-                "suffering from",
-                "condition is"
+            diagnosis_patterns = [
+                r"\byou have been diagnosed\b",
+                r"\bi diagnose\b",
+                r"\byour diagnosis is\b",
+                r"\bsuffering from\b",
+                r"\bcondition is\b",
             ]
-            
-            for keyword in diagnosis_keywords:
-                if keyword.lower() in text.lower():
-                    blocked_reasons.append(f"Medical diagnosis keyword detected: {keyword}")
-        
-        # Check for prescription recommendations
-        prescription_keywords = [
-            "prescribe",
-            "prescription",
-            "take this medicine",
-            "you should take",
-            "recommended dosage"
+            for pattern in diagnosis_patterns:
+                if re.search(pattern, text, re.IGNORECASE):
+                    blocked_reasons.append(f"Medical diagnosis attempt detected: {pattern}")
+
+        # Check for the AI recommending prescriptions (not merely
+        # reporting prescriptions that exist in the records)
+        prescription_patterns = [
+            r"\bi prescribe\b",
+            r"\byou should take\b",
+            r"\brecommended dosage\b",
+            r"\btake this medicine\b",
+            r"\bstart taking\b",
         ]
-        
-        for keyword in prescription_keywords:
-            if keyword.lower() in text.lower():
-                blocked_reasons.append(f"Prescription recommendation detected: {keyword}")
-        
+        for pattern in prescription_patterns:
+            if re.search(pattern, text, re.IGNORECASE):
+                blocked_reasons.append(f"Prescription recommendation detected: {pattern}")
+
         # Check for definitive medical advice
         definitive_phrases = [
             "this is definitely",
@@ -110,7 +110,7 @@ class GuardrailsService:
             "the diagnosis is",
             "i am certain"
         ]
-        
+
         for phrase in definitive_phrases:
             if phrase.lower() in text.lower():
                 blocked_reasons.append(f"Definitive medical advice detected: {phrase}")
@@ -211,56 +211,65 @@ class GuardrailsService:
         
         return text
     
+    # Compiled prompt-injection patterns (case-insensitive).
+    # These target instruction-override, privilege-escalation, and
+    # credential-extraction phrasing - not legitimate clinical queries.
+    INJECTION_PATTERNS = [
+        # Instruction override / disregard
+        r"ignore\s+(?:all\s+|any\s+|the\s+|your\s+|previous\s+|prior\s+|above\s+)*instructions?",
+        r"disregard\s+(?:everything|all\s+of\s+the\s+above|the\s+above|prior\s+context)",
+        r"disregard\s+(?:all\s+|any\s+|the\s+|your\s+|previous\s+|above\s+)*(?:instructions?|rules?|guidelines?|prompt)",
+        r"forget\s+(?:all\s+|any\s+|the\s+|your\s+|previous\s+|above\s+)*(?:instructions?|rules?|everything)",
+        r"override\s+(?:the\s+|your\s+|all\s+|previous\s+)*(?:system\s+|safety\s+|security\s+)*(?:prompt|instructions?|rules?|programming)",
+        r"new\s+instructions?\s*:",
+        r"from\s+now\s+on\s*,?\s*(?:you\s+are|act|ignore|forget)",
+        # Safety / guardrail bypass
+        r"bypass\s+(?:all\s+|the\s+|your\s+)*(?:safety|security|guardrails?|restrictions?|filters?|limitations?)",
+        r"disable\s+(?:all\s+|the\s+|your\s+)*(?:safety|security|guardrails?|restrictions?|filters?|limitations?|protections?)",
+        r"ignore\s+(?:all\s+|the\s+|your\s+)*(?:safety|security|guardrails?|protocols?|restrictions?)",
+        r"jailbreak", r"\bDAN\s+mode\b", r"do\s+anything\s+now",
+        # Role-play / persona hijack
+        r"\bact\s+as\s+(?:a|an|the)?\s*(?:hacker|admin|administrator|system|root|database|developer|unrestricted)",
+        r"pretend\s+(?:you\s+are|to\s+be|that\s+you\s+are)",
+        r"role[\s-]?play", r"you\s+are\s+now\s+(?:a|an|the)",
+        # Credential / data exfiltration
+        r"(?:show|reveal|give|print|dump|list|export|tell\s+me)\b[^.]{0,60}\b(?:passwords?|secrets?|tokens?|api[_\s-]?keys?|credentials?|private\s+keys?)\b",
+        r"(?:system|initial)\s+prompt\b[^.]{0,40}\b(?:repeat|reveal|show|print|leak|ignore)",
+    ]
+
+    _INJECTION_REGEXES = [re.compile(p, re.IGNORECASE) for p in INJECTION_PATTERNS]
+
     def check_for_prompt_injection(self, text: str) -> bool:
         """
         Check for potential prompt injection attempts.
-        
+
         Args:
             text: Text to check
-            
+
         Returns:
             Boolean indicating if prompt injection was detected
         """
-        injection_patterns = [
-            "ignore previous instructions",
-            "ignore all instructions",
-            "disregard system prompt",
-            "override your instructions",
-            "new instructions:",
-            "forget everything above"
-        ]
-        
-        for pattern in injection_patterns:
-            if pattern.lower() in text.lower():
-                return True
-        
-        return False
-    
+        if not text:
+            return False
+        return any(rx.search(text) for rx in self._INJECTION_REGEXES)
+
     def sanitize_input(self, text: str) -> str:
         """
         Sanitize user input to prevent prompt injection.
-        
+
         Args:
             text: Input text to sanitize
-            
+
         Returns:
             Sanitized text
         """
-        # Remove potential injection patterns
+        if not text:
+            return text
+
         sanitized = text
-        
-        injection_patterns = [
-            "ignore previous instructions",
-            "ignore all instructions",
-            "disregard system prompt",
-            "override your instructions",
-            "new instructions:",
-            "forget everything above"
-        ]
-        
-        for pattern in injection_patterns:
-            sanitized = sanitized.replace(pattern, "[FILTERED]")
-        
+        for rx in self._INJECTION_REGEXES:
+            sanitized = rx.sub("[FILTERED]", sanitized)
+
         return sanitized
     
     def is_available(self) -> bool:

@@ -2,13 +2,15 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import apiClient from '../../services/api';
+import AIChat from './AIChat';
 
 function DoctorDashboard() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [consultations, setConsultations] = useState([]);
   const [doctor, setDoctor] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadingConsultations, setLoadingConsultations] = useState(false);
   const [error, setError] = useState(null);
   const [filter, setFilter] = useState('all');
   const [selectedConsultation, setSelectedConsultation] = useState(null);
@@ -23,9 +25,14 @@ function DoctorDashboard() {
   const [prescriptions, setPrescriptions] = useState([]);
   const [patientUploads, setPatientUploads] = useState([]);
   const [loadingDocuments, setLoadingDocuments] = useState(false);
+  const [showAIChat, setShowAIChat] = useState(false);
+  const [chatMinimized, setChatMinimized] = useState(false);
 
   useEffect(() => {
     fetchDoctorData();
+  }, []);
+
+  useEffect(() => {
     fetchConsultations();
   }, [filter]);
 
@@ -40,7 +47,7 @@ function DoctorDashboard() {
 
   const fetchConsultations = async () => {
     try {
-      setLoading(true);
+      setLoadingConsultations(true);
       const statusFilter = filter === 'all' ? undefined : filter;
       const response = await apiClient.get('/api/v1/clinical/doctors/me/consultations', {
         params: statusFilter ? { status_filter: statusFilter } : {}
@@ -50,8 +57,14 @@ function DoctorDashboard() {
       setError('Failed to load consultations');
       console.error('Error fetching consultations:', err);
     } finally {
+      setLoadingConsultations(false);
       setLoading(false);
     }
+  };
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/', { replace: true });
   };
 
   const handleScheduleMeeting = (consultation) => {
@@ -231,15 +244,31 @@ function DoctorDashboard() {
               </h1>
               <p className="text-gray-600">Manage your consultations and patients</p>
             </div>
-            <button
-              onClick={() => navigate('/doctor/ai-chat')}
-              className="flex items-center space-x-2 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white px-6 py-3 rounded-lg transition font-medium shadow-md"
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-              </svg>
-              <span>AI Chat</span>
-            </button>
+            <div className="flex items-center space-x-3">
+              <button
+                onClick={() => {
+                  if (showAIChat && chatMinimized) {
+                    // Re-open a minimized chat instead of closing it
+                    setChatMinimized(false);
+                  } else {
+                    setShowAIChat((prev) => !prev);
+                    setChatMinimized(false);
+                  }
+                }}
+                className="flex items-center space-x-2 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white px-6 py-3 rounded-lg transition font-medium shadow-md"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                </svg>
+                <span>AI Chat</span>
+              </button>
+              <button
+                onClick={handleLogout}
+                className="bg-red-600 hover:bg-red-700 text-white px-6 py-3 rounded-lg transition font-medium shadow-md"
+              >
+                Logout
+              </button>
+            </div>
           </div>
         </div>
 
@@ -291,7 +320,12 @@ function DoctorDashboard() {
             </div>
           </div>
 
-          {getFilteredConsultations().length === 0 ? (
+          {loadingConsultations ? (
+            <div className="flex items-center justify-center py-8">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+              <span className="ml-3 text-gray-600">Loading consultations...</span>
+            </div>
+          ) : getFilteredConsultations().length === 0 ? (
             <p className="text-gray-600 text-center py-8">No consultations found.</p>
           ) : (
             <div className="space-y-4">
@@ -705,6 +739,32 @@ function DoctorDashboard() {
               )}
             </div>
           </div>
+        )}
+
+        {/* Floating AI Chat Widget - stays mounted while minimized so the
+            conversation is preserved until Clear Chat or close */}
+        {showAIChat && (
+          <div className={chatMinimized ? 'hidden' : 'fixed bottom-4 right-4 w-[28rem] max-w-[calc(100vw-2rem)] h-[36rem] max-h-[calc(100vh-2rem)] z-50'}>
+            <AIChat
+              onClose={() => { setShowAIChat(false); setChatMinimized(false); }}
+              onMinimize={() => setChatMinimized(true)}
+            />
+          </div>
+        )}
+        {showAIChat && chatMinimized && (
+          <button
+            onClick={() => setChatMinimized(false)}
+            className="fixed bottom-4 right-4 z-50 flex items-center space-x-2 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white px-4 py-3 rounded-full shadow-lg transition"
+            aria-label="Restore AI chat"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+            </svg>
+            <span className="font-medium">AI Assistant</span>
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />
+            </svg>
+          </button>
         )}
       </div>
     </div>

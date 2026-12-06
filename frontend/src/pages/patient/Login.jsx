@@ -56,7 +56,7 @@ const PatientLogin = () => {
     setLoading(true);
     setMessage({ type: '', text: '' });
     
-    const result = await login(formData);
+    const result = await login(formData, 'patient');
     
     setLoading(false);
     
@@ -64,7 +64,7 @@ const PatientLogin = () => {
       setMessage({ type: 'success', text: 'Login successful! Redirecting...' });
       // Redirect to dashboard after successful login
       setTimeout(() => {
-        navigate('/patient/dashboard');
+        navigate('/patient/dashboard', { replace: true });
       }, 1000);
     } else {
       setMessage({ type: 'error', text: result.message });
