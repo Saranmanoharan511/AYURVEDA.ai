@@ -11,6 +11,7 @@ by the developer in the AWS Cognito Console.
 
 import boto3
 import jwt
+import time
 from typing import Dict, Optional, List
 from app.core.config import settings
 import requests
@@ -37,6 +38,11 @@ class CognitoService:
         except Exception as e:
             # Client will be initialized when AWS credentials are configured
             self.client = None
+
+        # JWKS public key cache - avoids a remote fetch on every token verification
+        self._jwks_keys = None
+        self._jwks_fetched_at = 0.0
+        self._jwks_ttl = 3600  # refresh keys at most once per hour
     
     def sign_up(
         self,
@@ -196,6 +202,36 @@ class CognitoService:
         except Exception as e:
             raise Exception(f"Failed to get user details: {str(e)}")
     
+    def _cached_kids(self) -> set:
+        """Return the set of key IDs in the cached JWKS, or empty set if none."""
+        if not self._jwks_keys:
+            return set()
+        return {k.get('kid') for k in self._jwks_keys}
+
+    def _get_jwks_keys(self, force_refresh: bool = False) -> List[Dict]:
+        """
+        Return Cognito JWKS keys, using the in-memory cache when fresh.
+        Fetches from the JWKS endpoint only when the cache is empty, expired,
+        or a refresh is forced (e.g. unknown kid - possible key rotation).
+        """
+        now = time.time()
+        if (
+            not force_refresh
+            and self._jwks_keys is not None
+            and now - self._jwks_fetched_at < self._jwks_ttl
+        ):
+            return self._jwks_keys
+
+        keys_url = (
+            f"https://cognito-idp.{self.region}.amazonaws.com/"
+            f"{self.user_pool_id}/.well-known/jwks.json"
+        )
+        response = requests.get(keys_url, timeout=10)
+        response.raise_for_status()
+        self._jwks_keys = response.json()['keys']
+        self._jwks_fetched_at = now
+        return self._jwks_keys
+
     def verify_jwt_token(self, token: str) -> Dict:
         """
         Verify and decode JWT token from Cognito.
@@ -220,19 +256,24 @@ class CognitoService:
             # Get the JWT header to find the kid (key ID)
             headers = jwt.get_unverified_header(token)
             kid = headers['kid']
-            
-            # Fetch Cognito public keys
-            keys_url = f"https://cognito-idp.{region}.amazonaws.com/{user_pool_id}/.well-known/jwks.json"
-            response = requests.get(keys_url)
-            keys = response.json()['keys']
-            
+
+            keys = self._get_jwks_keys(force_refresh=kid not in self._cached_kids())
+
             # Find the matching key
             public_key = None
             for key in keys:
                 if key['kid'] == kid:
                     public_key = jwt.algorithms.RSAAlgorithm.from_jwk(json.dumps(key))
                     break
-            
+
+            if not public_key:
+                # Key may have rotated - refresh once and retry
+                keys = self._get_jwks_keys(force_refresh=True)
+                for key in keys:
+                    if key['kid'] == kid:
+                        public_key = jwt.algorithms.RSAAlgorithm.from_jwk(json.dumps(key))
+                        break
+
             if not public_key:
                 raise Exception("Public key not found for token")
             

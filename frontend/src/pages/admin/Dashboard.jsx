@@ -1,10 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { useToast } from '../../contexts/ToastContext';
 import apiClient from '../../services/api';
+import PageBackground from '../../components/PageBackground';
 
 function AdminDashboard() {
   const { logout } = useAuth();
+  const toast = useToast();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('analytics');
   const [analytics, setAnalytics] = useState(null);
@@ -91,7 +94,7 @@ function AdminDashboard() {
       await apiClient.put(`/api/v1/admin/users/${userId}/status`, { status: newStatus });
       await loadUsers();
     } catch (err) {
-      alert('Failed to update user status');
+      toast.error('Failed to update user status');
     }
   };
 
@@ -100,7 +103,7 @@ function AdminDashboard() {
       await apiClient.put(`/api/v1/admin/doctors/${doctorId}/status`, { status: newStatus });
       await loadDoctors();
     } catch (err) {
-      alert('Failed to update doctor status');
+      toast.error('Failed to update doctor status');
     }
   };
 
@@ -108,9 +111,9 @@ function AdminDashboard() {
     try {
       await apiClient.post(`/api/v1/admin/dlq/documents/${documentId}/retry`);
       await loadFailedDocuments();
-      alert('Document retry initiated');
+      toast.success('Document retry initiated');
     } catch (err) {
-      alert('Failed to retry document');
+      toast.error('Failed to retry document');
     }
   };
 
@@ -118,9 +121,9 @@ function AdminDashboard() {
     try {
       await apiClient.put('/api/v1/admin/settings', newSettings);
       await loadSettings();
-      alert('Settings updated successfully');
+      toast.success('Settings updated successfully');
     } catch (err) {
-      alert('Failed to update settings');
+      toast.error('Failed to update settings');
     }
   };
 
@@ -135,20 +138,22 @@ function AdminDashboard() {
 
   if (loading && !analytics) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-slate-100 flex items-center justify-center">
+      <div className="min-h-screen flex items-center justify-center">
+      <PageBackground />
         <div className="text-gray-600">Loading...</div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-slate-100">
+    <div className="min-h-screen">
+      <PageBackground />
       <div className="container mx-auto px-4 py-8">
-        <div className="bg-white rounded-lg shadow-lg">
+        <div className="glass rounded-lg shadow-lg">
           {/* Header */}
-          <div className="border-b border-gray-200 px-8 py-6 flex justify-between items-center">
+          <div className="border-b border-gray-200 px-4 py-2 flex justify-between items-center">
             <div>
-              <h1 className="text-3xl font-bold text-gray-800">Admin Dashboard</h1>
+              <h1 className="text-xl font-bold text-gray-800">Admin Dashboard</h1>
               <p className="text-gray-600 mt-2">Platform administration and management</p>
             </div>
             <button
@@ -180,7 +185,7 @@ function AdminDashboard() {
           </div>
 
           {/* Content */}
-          <div className="px-8 py-6">
+          <div className="px-4 py-2">
             {error && (
               <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded mb-6">
                 {error}
@@ -266,7 +271,7 @@ function AnalyticsView({ analytics }) {
         <h3 className="font-semibold text-gray-800 mb-4">Document Processing Status</h3>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {Object.entries(analytics.document_processing_status).map(([status, count]) => (
-            <div key={status} className="bg-white p-4 rounded-lg shadow-sm">
+            <div key={status} className="glass p-4 rounded-lg shadow-sm">
               <div className="text-sm text-gray-600">{status}</div>
               <div className="text-2xl font-bold text-gray-800">{count}</div>
             </div>
@@ -291,9 +296,9 @@ function StatCard({ title, value, color }) {
   };
 
   return (
-    <div className="bg-white rounded-lg shadow-sm p-6 border-l-4 border-gray-200">
+    <div className="glass rounded-lg shadow-sm p-6 border-l-4 border-gray-200">
       <div className="text-sm text-gray-600 mb-2">{title}</div>
-      <div className="text-3xl font-bold text-gray-800">{value}</div>
+      <div className="text-xl font-bold text-gray-800">{value}</div>
     </div>
   );
 }
@@ -313,29 +318,29 @@ function UsersView({ users, onUpdateStatus, loading }) {
         <table className="min-w-full divide-y divide-gray-200">
           <thead className="bg-gray-50">
             <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Email</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Role</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Email</th>
+              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
+              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Role</th>
+              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
             </tr>
           </thead>
-          <tbody className="bg-white divide-y divide-gray-200">
+          <tbody className="glass divide-y divide-gray-200">
             {users.map((user) => (
               <tr key={user.id}>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{user.email}</td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                <td className="px-5 py-2.5 whitespace-nowrap text-sm text-gray-900">{user.email}</td>
+                <td className="px-5 py-2.5 whitespace-nowrap text-sm text-gray-900">
                   {user.given_name} {user.family_name}
                 </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{user.role}</td>
-                <td className="px-6 py-4 whitespace-nowrap">
+                <td className="px-5 py-2.5 whitespace-nowrap text-sm text-gray-900">{user.role}</td>
+                <td className="px-5 py-2.5 whitespace-nowrap">
                   <span className={`px-2 py-1 text-xs rounded-full ${
                     user.status === 'ACTIVE' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
                   }`}>
                     {user.status}
                   </span>
                 </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm">
+                <td className="px-5 py-2.5 whitespace-nowrap text-sm">
                   <select
                     value={user.status}
                     onChange={(e) => onUpdateStatus(user.id, e.target.value)}
@@ -370,27 +375,27 @@ function DoctorsView({ doctors, onUpdateStatus, loading }) {
         <table className="min-w-full divide-y divide-gray-200">
           <thead className="bg-gray-50">
             <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Email</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Specialization</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
+              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Email</th>
+              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Specialization</th>
+              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
             </tr>
           </thead>
-          <tbody className="bg-white divide-y divide-gray-200">
+          <tbody className="glass divide-y divide-gray-200">
             {doctors.map((doctor) => (
               <tr key={doctor.id}>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{doctor.name}</td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{doctor.email}</td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{doctor.specialization || 'N/A'}</td>
-                <td className="px-6 py-4 whitespace-nowrap">
+                <td className="px-5 py-2.5 whitespace-nowrap text-sm text-gray-900">{doctor.name}</td>
+                <td className="px-5 py-2.5 whitespace-nowrap text-sm text-gray-900">{doctor.email}</td>
+                <td className="px-5 py-2.5 whitespace-nowrap text-sm text-gray-900">{doctor.specialization || 'N/A'}</td>
+                <td className="px-5 py-2.5 whitespace-nowrap">
                   <span className={`px-2 py-1 text-xs rounded-full ${
                     doctor.status === 'ACTIVE' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
                   }`}>
                     {doctor.status}
                   </span>
                 </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm">
+                <td className="px-5 py-2.5 whitespace-nowrap text-sm">
                   <select
                     value={doctor.status}
                     onChange={(e) => onUpdateStatus(doctor.id, e.target.value)}
@@ -504,25 +509,25 @@ function AuditLogsView({ logs, loading }) {
         <table className="min-w-full divide-y divide-gray-200">
           <thead className="bg-gray-50">
             <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Timestamp</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actor</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Action</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Resource</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Timestamp</th>
+              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actor</th>
+              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Action</th>
+              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Resource</th>
+              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
             </tr>
           </thead>
-          <tbody className="bg-white divide-y divide-gray-200">
+          <tbody className="glass divide-y divide-gray-200">
             {logs.slice(0, 50).map((log) => (
               <tr key={log.id}>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                <td className="px-5 py-2.5 whitespace-nowrap text-sm text-gray-900">
                   {new Date(log.timestamp).toLocaleString()}
                 </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{log.actor_role}</td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{log.action}</td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                <td className="px-5 py-2.5 whitespace-nowrap text-sm text-gray-900">{log.actor_role}</td>
+                <td className="px-5 py-2.5 whitespace-nowrap text-sm text-gray-900">{log.action}</td>
+                <td className="px-5 py-2.5 whitespace-nowrap text-sm text-gray-900">
                   {log.resource_type} - {log.resource_identifier || 'N/A'}
                 </td>
-                <td className="px-6 py-4 whitespace-nowrap">
+                <td className="px-5 py-2.5 whitespace-nowrap">
                   <span className={`px-2 py-1 text-xs rounded-full ${
                     log.success ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
                   }`}>
@@ -558,21 +563,21 @@ function DLQView({ documents, onRetry, loading }) {
           <table className="min-w-full divide-y divide-gray-200">
             <thead className="bg-gray-50">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Patient</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Report</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Error</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Retries</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Patient</th>
+                <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Report</th>
+                <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Error</th>
+                <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Retries</th>
+                <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
               </tr>
             </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
+            <tbody className="glass divide-y divide-gray-200">
               {documents.map((doc) => (
                 <tr key={doc.document_id}>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{doc.patient_name}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{doc.filename}</td>
-                  <td className="px-6 py-4 text-sm text-gray-900 max-w-xs truncate">{doc.error_message}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{doc.retry_count}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm">
+                  <td className="px-5 py-2.5 whitespace-nowrap text-sm text-gray-900">{doc.patient_name}</td>
+                  <td className="px-5 py-2.5 whitespace-nowrap text-sm text-gray-900">{doc.filename}</td>
+                  <td className="px-5 py-2.5 text-sm text-gray-900 max-w-xs truncate">{doc.error_message}</td>
+                  <td className="px-5 py-2.5 whitespace-nowrap text-sm text-gray-900">{doc.retry_count}</td>
+                  <td className="px-5 py-2.5 whitespace-nowrap text-sm">
                     {doc.can_retry ? (
                       <button
                         onClick={() => onRetry(doc.document_id)}

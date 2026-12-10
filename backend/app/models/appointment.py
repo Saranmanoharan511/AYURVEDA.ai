@@ -41,6 +41,8 @@ class Appointment(Base):
     scheduled_date = Column(Date(), nullable=True, index=True)
     scheduled_time = Column(Time(), nullable=True)
     timezone = Column(String(50), nullable=True)
+    # Consultation session: MORNING (09:00-12:30) or AFTERNOON (14:00-17:30)
+    session = Column(String(20), nullable=True)
     
     # Zoom meeting details
     zoom_meeting_url = Column(String(500), nullable=True)
@@ -63,6 +65,7 @@ class Appointment(Base):
             "scheduled_date": self.scheduled_date.isoformat() if self.scheduled_date else None,
             "scheduled_time": self.scheduled_time.isoformat() if self.scheduled_time else None,
             "timezone": self.timezone,
+            "session": self.session,
             "zoom_meeting_url": self.zoom_meeting_url,
             "status": self.status,
             "created_at": self.created_at.isoformat() if self.created_at else None,

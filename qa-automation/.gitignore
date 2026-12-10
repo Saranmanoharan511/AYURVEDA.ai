@@ -1,0 +1,9 @@
+# QA automation artifacts
+reports/
+reports/screenshots/
+*.png
+.env.qa
+__pycache__/
+.pytest_cache/
+*.pyc
+.venv/

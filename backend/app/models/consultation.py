@@ -20,7 +20,7 @@ Table Schema:
 """
 
 from sqlalchemy import Column, String, DateTime, Text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 import uuid
@@ -45,6 +45,9 @@ class Consultation(Base):
     
     # Status follows the appointment state machine
     consultation_status = Column(String(50), nullable=False, default="APPOINTMENT_BOOKED", index=True)
+
+    # Structured Ayurvedic intake data (vitals, vikriti, ashtavidha, assessment, etc.)
+    intake_data = Column(JSONB, nullable=True)
     
     # Timestamps
     started_at = Column(DateTime(timezone=True), nullable=True)
@@ -64,6 +67,7 @@ class Consultation(Base):
             "reason": self.reason,
             "description": self.description,
             "consultation_status": self.consultation_status,
+            "intake_data": self.intake_data,
             "started_at": self.started_at.isoformat() if self.started_at else None,
             "completed_at": self.completed_at.isoformat() if self.completed_at else None,
             "created_at": self.created_at.isoformat() if self.created_at else None,

@@ -215,6 +215,15 @@ class AIOrchestrator:
         re.IGNORECASE
     )
 
+    # Queries that ASK which patient/entity something belongs to must stay
+    # unscoped - injecting a patient ref from history would guarantee 0 rows
+    # (e.g. "which patient complained of knee pain" after discussing AYU-000001)
+    IDENTITY_SEEKING_PATTERN = re.compile(
+        r"\bwhich\s+(patient|person|client)\b|\bwho\s+(has|had|complained|"
+        r"booked|scheduled|is|was|are|were)\b|\bfind\s+(the\s+)?patient\b",
+        re.IGNORECASE,
+    )
+
     def _prepare_query(self, state: OrchestratorState) -> OrchestratorState:
         """
         Step 0: Sanitize the user query and resolve follow-up references
@@ -240,9 +249,12 @@ class AIOrchestrator:
             re.IGNORECASE,
         )
         is_followup = (
-            bool(self.FOLLOWUP_PATTERN.search(query))
-            or len(query.split()) <= 4
-            or (not has_own_ref and definite_entity_ref is not None)
+            not self.IDENTITY_SEEKING_PATTERN.search(query)
+            and (
+                bool(self.FOLLOWUP_PATTERN.search(query))
+                or len(query.split()) <= 4
+                or (not has_own_ref and definite_entity_ref is not None)
+            )
         )
         if not history or not is_followup:
             state.standalone_query = query
@@ -251,18 +263,24 @@ class AIOrchestrator:
 
         # Find the most recent patient reference in history. User messages
         # are preferred, but assistant answers often repeat the client ID
-        # or patient name, so scan those too as a fallback.
+        # or patient name, so scan those too as a fallback. Candidates are
+        # verified against the patients table so non-name capitalized words
+        # (cities, statuses) are never injected into the standalone query.
         patient_ref = None
         last_user_query = None
+        verifications = 0
         for msg in reversed(history):
             content = msg.get("content", "")
-            if msg.get("role") == "user":
-                if last_user_query is None:
-                    last_user_query = content
-                if patient_ref is None:
-                    patient_ref = self.intent_router.extract_patient_reference(content)
-            elif patient_ref is None:
-                patient_ref = self.intent_router.extract_patient_reference(content)
+            if msg.get("role") == "user" and last_user_query is None:
+                last_user_query = content
+            if patient_ref is None:
+                for cand in self.intent_router.extract_patient_candidates(content):
+                    if verifications >= 12:
+                        break
+                    verifications += 1
+                    if self._resolve_patient_reference(cand):
+                        patient_ref = cand
+                        break
             if patient_ref and last_user_query:
                 break
 
@@ -278,6 +296,17 @@ class AIOrchestrator:
         logger.info(f"[AI ORCHESTRATOR] Standalone query resolved: {state.standalone_query}")
         state.current_step = "query_prepared"
         return state
+
+
+    def _resolve_patient_reference(self, ref: str) -> Optional[Dict[str, Any]]:
+        """Resolve a client_id or patient name to a patient record."""
+        if not ref:
+            return None
+        patient_info = self.sql_tool.get_patient_by_client_id(ref)
+        if not patient_info:
+            patient_info = self.sql_tool.find_patient_by_name(ref)
+        return patient_info
+
 
     def _route_intent(self, state: OrchestratorState) -> OrchestratorState:
         """
@@ -314,17 +343,22 @@ class AIOrchestrator:
         """
         tool_executions = []
         
-        # Extract patient reference if needed (check standalone query too)
+        # Resolve patient reference if needed (check standalone query too).
+        # Every extracted candidate is verified against the patients table -
+        # client_id match first, then unique full_name match - so bare names
+        # like "Hodor" scope correctly while non-name words are ignored.
         effective_query = state.standalone_query or state.user_query
-        patient_reference = (
-            self.intent_router.extract_patient_reference(effective_query)
-            or self.intent_router.extract_patient_reference(state.user_query)
-        )
-        if patient_reference and not state.patient_id:
-            # Convert client_id to patient_id
-            patient_info = self.sql_tool.get_patient_by_client_id(patient_reference)
-            if patient_info:
-                state.patient_id = patient_info['patient_id']
+        candidate_queries = [effective_query]
+        if state.user_query != effective_query:
+            candidate_queries.append(state.user_query)
+        for candidate_query in candidate_queries:
+            if state.patient_id:
+                break
+            for cand in self.intent_router.extract_patient_candidates(candidate_query):
+                patient_info = self._resolve_patient_reference(cand)
+                if patient_info:
+                    state.patient_id = patient_info['patient_id']
+                    break
         
         # Execute tools based on execution plan
         for step in state.intent_classification.suggested_tools:
@@ -540,7 +574,7 @@ class AIOrchestrator:
                     lines.append(
                         f"\n[{i}] Source: {chunk.get('source_filename', 'unknown')} "
                         f"({chunk.get('document_type', 'document')}){score_str}\n"
-                        f"{str(chunk.get('chunk_text', ''))[:1200]}"
+                        f"{str(chunk.get('chunk_text', ''))[:2000]}"
                     )
                 evidence_parts.append("\n".join(lines))
             else:

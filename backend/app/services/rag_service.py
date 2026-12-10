@@ -24,10 +24,26 @@ from app.services.embedding_service import embedding_service
 from app.models.document_chunk import DocumentChunk
 from app.schemas.document_processing import RAGRetrievalRequest, RAGRetrievalResult, RAGRetrievalResponse
 
+import re
+
 logger = logging.getLogger(__name__)
 
 # Reciprocal Rank Fusion constant (standard value from the RRF paper)
 RRF_K = 60
+
+# English function words dropped before building the OR tsquery for the keyword retrieval leg.
+_KEYWORD_STOPWORDS = {
+    "what", "when", "where", "which", "who", "whom", "whose", "why", "how",
+    "does", "did", "done", "doing", "is", "are", "was", "were", "be", "been",
+    "have", "has", "had", "having", "can", "could", "will", "would", "shall",
+    "should", "may", "might", "must", "the", "and", "for", "are", "but", "not",
+    "you", "your", "yours", "our", "ours", "their", "theirs", "his", "her",
+    "hers", "its", "this", "that", "these", "those", "there", "here", "with",
+    "from", "into", "about", "over", "under", "again", "once", "than", "then",
+    "also", "just", "only", "very", "much", "many", "some", "any", "all",
+    "each", "other", "such", "same", "own", "both", "few", "more", "most",
+    "show", "tell", "give", "list", "find", "get", "got", "say", "says",
+}
 
 
 class RAGService:
@@ -542,13 +558,22 @@ class RAGService:
         )
 
         try:
-            # PostgreSQL full-text search with ts_rank ordering
+            # PostgreSQL full-text search. plainto/websearch_to_tsquery AND
+            # every term, which never matches natural-language questions -
+            # build an OR tsquery from the meaningful terms instead so any
+            # term hit contributes, ranked by ts_rank coverage.
             tsvector = func.to_tsvector('english', DocumentChunk.chunk_text)
-            tsquery = func.plainto_tsquery('english', query)
-            rank_expr = func.ts_rank(tsvector, tsquery)
+            terms = [
+                t for t in re.findall(r"[a-zA-Z]{4,}", query.lower())
+                if t not in _KEYWORD_STOPWORDS
+            ]
+            if not terms:
+                return []
+            or_tsquery = func.to_tsquery('english', ' | '.join(terms))
+            rank_expr = func.ts_rank(tsvector, or_tsquery)
             rows = (
                 base_query
-                .filter(tsvector.op('@@')(tsquery))
+                .filter(tsvector.op('@@')(or_tsquery))
                 .order_by(rank_expr.desc())
                 .limit(limit)
                 .all()

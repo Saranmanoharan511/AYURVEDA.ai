@@ -39,7 +39,7 @@ class RerankService:
         if self.enabled:
             try:
                 self.client = boto3.client(
-                    "bedrock-runtime",
+                    "bedrock-agent-runtime",
                     region_name=self.region
                 )
             except Exception as e:
@@ -75,29 +75,42 @@ class RerankService:
         # Bedrock rerank accepts up to 100 documents per call
         documents = documents[:100]
 
-        # amazon.rerank-v1:0 is invoked via bedrock-runtime invoke_model
-        # with a simple JSON payload (not the Agents rerank API).
+        # The Rerank API lives on bedrock-agent-runtime (not bedrock-runtime
+        # invoke_model). Model is referenced by its foundation-model ARN.
+        model_arn = f"arn:aws:bedrock:{self.region}::foundation-model/{self.model_id}"
         payload = {
-            "query": query,
-            "documents": documents[:100],
-            "top_n": min(top_n, len(documents), 100),
+            "queries": [{"type": "TEXT", "textQuery": {"text": query}}],
+            "sources": [
+                {
+                    "type": "INLINE",
+                    "inlineDocumentSource": {
+                        "type": "TEXT",
+                        "textDocument": {"text": doc},
+                    },
+                }
+                for doc in documents[:100]
+            ],
+            "rerankingConfiguration": {
+                "type": "BEDROCK_RERANKING_MODEL",
+                "bedrockRerankingConfiguration": {
+                    "modelConfiguration": {"modelArn": model_arn}
+                },
+            },
         }
 
         try:
-            response = self.client.invoke_model(
-                modelId=self.model_id,
-                body=json.dumps(payload),
-                contentType="application/json",
-                accept="application/json",
-            )
-            response_body = json.loads(response["body"].read())
+            response = self.client.rerank(**payload)
 
-            results = response_body.get("results", [])
-            ranked = [
-                (int(r["index"]), float(r.get("relevance_score", 0.0)))
-                for r in results
-                if "index" in r
-            ]
+            results = response.get("results", [])
+            ranked = sorted(
+                (
+                    (int(r["index"]), float(r.get("relevanceScore", 0.0)))
+                    for r in results
+                    if "index" in r
+                ),
+                key=lambda x: x[1],
+                reverse=True,
+            )[:top_n]
 
             logger.info(
                 f"Rerank completed: {len(documents)} candidates -> "

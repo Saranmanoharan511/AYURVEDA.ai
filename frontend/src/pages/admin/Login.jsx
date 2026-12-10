@@ -8,6 +8,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import PageBackground from '../../components/PageBackground';
 
 const AdminLogin = () => {
   const navigate = useNavigate();
@@ -70,8 +71,9 @@ const AdminLogin = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-purple-50 to-pink-50 flex items-center justify-center p-4">
-      <div className="max-w-md w-full bg-white rounded-lg shadow-xl p-8">
+    <div className="min-h-screen flex items-center justify-center p-4">
+      <PageBackground />
+      <div className="max-w-md w-full glass rounded-lg shadow-xl p-6">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 bg-purple-100 rounded-full mb-4">
             <svg className="w-8 h-8 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -79,7 +81,7 @@ const AdminLogin = () => {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
             </svg>
           </div>
-          <h1 className="text-3xl font-bold text-gray-800">Admin Login</h1>
+          <h1 className="text-xl font-bold text-gray-800">Admin Login</h1>
           <p className="text-gray-600 mt-2">Access system administration</p>
         </div>
 

@@ -63,23 +63,29 @@ class SQLTool:
         schema = """
 DATABASE SCHEMA (PostgreSQL - use ONLY these real tables, they all exist):
 
-patients (id UUID, client_id TEXT e.g. 'AYU-000001', user_id, full_name, date_of_birth, age, gender, phone, email, city, state, created_at, updated_at)
+patients (id UUID, client_id TEXT e.g. 'AYU-000001', user_id, full_name, date_of_birth, age, gender, phone, email, city, state, prakriti, created_at, updated_at)
 doctors (id UUID, user_id, name, qualifications, specialization, status, created_at, updated_at)
-consultations (id UUID, patient_id->patients.id, doctor_id->doctors.id, reason, description, consultation_status, started_at, completed_at, created_at, updated_at)
-appointments (id UUID, consultation_id->consultations.id, scheduled_date DATE, scheduled_time TIME, timezone, zoom_meeting_url, status, created_at, updated_at)
-consultation_notes (id UUID, consultation_id->consultations.id, doctor_id->doctors.id, diagnosis, ayurvedic_assessment, medicines, lifestyle_advice, diet_plan, follow_up_instructions, created_at, updated_at)
-prescriptions (id UUID, consultation_id->consultations.id, patient_id->patients.id, doctor_id->doctors.id, name, morning_dosage, afternoon_dosage, night_dosage, food_timing, notes, created_at, updated_at)
+consultations (id UUID, patient_id->patients.id, doctor_id->doctors.id, reason, description, consultation_status, started_at, completed_at, intake_data JSONB, created_at, updated_at)
+  intake_data JSONB shape: {"vitals": {"height_cm","weight_kg","bp_systolic","bp_diastolic","pulse","temp_value","temp_unit","spo2","rbs","waist_cm","hip_cm"}, "prakriti": str, "vikriti": [str], "ashtavidha": {"nadi","mala","mutra","jihva","shabda","sparsha","drik","akriti"}, "assessment": {"agni","koshtha","ama","nadi_pariksha","dhatus":[str],"srotas":[str]}, "panchakarma_notes": str}
+  Query JSONB fields with ->> e.g. c.intake_data->'vitals'->>'bp_systolic', c.intake_data->'assessment'->>'agni'. Check for NULL/empty intake_data before concluding no data.
+  LAST-VISIT RULE: for "last/most recent visit" questions, filter out rows where the requested JSONB field is NULL or '' (e.g. AND c.intake_data->'vitals'->>'bp_systolic' IS NOT NULL AND c.intake_data->'vitals'->>'bp_systolic' <> ''), ORDER BY c.completed_at DESC NULLS LAST, c.created_at DESC, and treat the FIRST row as the answer - never mix values across different rows. If the question asks for THE last/most recent visit (singular), add LIMIT 1 so only that row is returned.
+appointments (id UUID, consultation_id->consultations.id, scheduled_date DATE, scheduled_time TIME, timezone, session ('MORNING'/'AFTERNOON' in-clinic slot), zoom_meeting_url, status, created_at, updated_at)
+consultation_notes (id UUID, consultation_id->consultations.id, doctor_id->doctors.id, diagnosis, ayurvedic_assessment, medicines, lifestyle_advice, diet_plan, follow_up_instructions, created_at, updated_at) - LEGACY: no UI writes to this table anymore; clinical findings now live in consultations.intake_data and prescriptions. Prefer intake_data for assessment/vitals questions.
+prescriptions (id UUID, consultation_id->consultations.id, patient_id->patients.id, doctor_id->doctors.id, name, aushadha_kala, anupana, notes, created_at, updated_at)
 patient_documents (id UUID, patient_id->patients.id, consultation_id->consultations.id, document_type, original_filename, content_type, file_size, upload_status, processing_status, uploaded_by, created_at, updated_at)
 reports (id UUID, consultation_id->consultations.id, patient_id->patients.id, report_type, original_filename, content_type, file_size, upload_status, processing_status, uploaded_at)
+  report_type values: medical_report, lab_results, treatment_plan, follow_up_note, other (doctor-attached, RAG-processed) plus 'intake_report' (auto-generated PDF of the intake form + prescriptions on every Save Intake) and 'prescription'. intake_report rows have processing_status='SKIPPED' by design - they are never sent to RAG, so do not treat SKIPPED as an error or missing data.
 prescription_documents (id UUID, consultation_id->consultations.id, patient_id->patients.id, doctor_id->doctors.id, original_filename, content_type, file_size, generated_at)
 
 IMPORTANT RULES:
 - There are NO database views. Query the base tables above directly and JOIN them yourself.
 - Patient public ID is patients.client_id (format 'AYU-000001'). Match with = or ILIKE.
 - Patient name is patients.full_name - use ILIKE '%name%' for partial matching.
+- Match user-provided names, cities and terms LITERALLY in ILIKE - do NOT correct or normalize spelling (stored data may use the user's exact spelling, e.g. 'Banglore' vs 'Bangalore').
 - consultations.patient_id = patients.id ; consultations.doctor_id = doctors.id
 - consultation_notes.consultation_id = consultations.id ; prescriptions.consultation_id = consultations.id
 - appointments.consultation_id = consultations.id
+- appointments has NO patient_id or doctor_id column - always reach patients/doctors THROUGH consultations (a.consultation_id = c.id, then filter c.patient_id / c.doctor_id). NEVER write a.patient_id or a.doctor_id.
 - DOCTOR_ID context value is doctors.id (NOT users.id).
 - consultation_status / appointment status values: APPOINTMENT_BOOKED, WAITING_FOR_MEETING_SCHEDULE, MEETING_SCHEDULED, WAITING_FOR_CONSULTATION, CONSULTATION_COMPLETED, WAITING_FOR_DOCTOR_REPORT, REPORT_UPLOADED, REPORT_SENT, CONSULTATION_CLOSED
 - STATUS FILTERING - be precise about what the user asked:
@@ -90,6 +96,7 @@ IMPORTANT RULES:
 - "Today" means the clinic's local date (Asia/Kolkata), not UTC.
 - Output ONLY a valid PostgreSQL SELECT query ending with LIMIT 100. No explanations, no markdown.
 - "Documents/files/reports attached to a patient" can live in BOTH patient_documents AND reports - always UNION ALL both tables so nothing is missed.
+- COUNTING RULE: for "how many X" questions use COUNT(*) or COUNT(DISTINCT col) WITHOUT GROUP BY. For comparing counts across categories (e.g. MORNING vs AFTERNOON sessions, per-status totals) use ONE row with COUNT(CASE WHEN <cond> THEN 1 END) AS <alias> per category - do NOT use UNION ALL, which returns rows with mismatched column names. Only add GROUP BY when the user explicitly asks for a per-group/per-patient breakdown (e.g. "consultations per patient"). COUNT(*) ... GROUP BY client_id returns one row per group - the count is per-group, NOT the total.
 
 JOIN PATTERNS:
 - Patient + consultations: SELECT p.client_id, p.full_name, c.reason, c.consultation_status, c.created_at FROM consultations c JOIN patients p ON c.patient_id = p.id WHERE p.client_id = 'AYU-000001'
@@ -101,11 +108,17 @@ JOIN PATTERNS:
 
 EXAMPLES:
 - "How many patients do I have?" -> SELECT COUNT(*) AS total_patients FROM patients;
+- "Which patient complained of knee pain and when is the appointment?" -> SELECT p.client_id, p.full_name, c.reason, a.scheduled_date, a.scheduled_time FROM consultations c JOIN patients p ON c.patient_id = p.id LEFT JOIN appointments a ON a.consultation_id = c.id WHERE (c.reason ILIKE '%knee pain%' OR c.description ILIKE '%knee pain%') ORDER BY a.scheduled_date DESC LIMIT 100;  -- symptom searches go in c.reason / c.description, NEVER in intake_data assessment fields.
 - "Show me consultations for AYU-000001" -> SELECT c.id, c.reason, c.description, c.consultation_status, c.created_at FROM consultations c JOIN patients p ON c.patient_id = p.id WHERE p.client_id = 'AYU-000001' ORDER BY c.created_at DESC LIMIT 100;
-- "What prescriptions were given to patient Saran M?" -> SELECT pr.name, pr.morning_dosage, pr.afternoon_dosage, pr.night_dosage, pr.food_timing, pr.notes FROM prescriptions pr JOIN patients p ON pr.patient_id = p.id WHERE p.full_name ILIKE '%Saran M%' LIMIT 100;
+- "What prescriptions were given to patient Saran M?" -> SELECT pr.name, pr.aushadha_kala, pr.anupana, pr.notes FROM prescriptions pr JOIN patients p ON pr.patient_id = p.id WHERE p.full_name ILIKE '%Saran M%' LIMIT 100;
 - "Show me all documents for patient AYU-000001" -> SELECT 'patient_document' AS source, pd.document_type AS type, pd.original_filename, pd.upload_status, pd.processing_status FROM patient_documents pd JOIN patients p ON pd.patient_id = p.id WHERE p.client_id = 'AYU-000001' UNION ALL SELECT 'report' AS source, r.report_type AS type, r.original_filename, r.upload_status, r.processing_status FROM reports r JOIN patients p ON r.patient_id = p.id WHERE p.client_id = 'AYU-000001' LIMIT 100;
 - "What was the diagnosis for AYU-000001?" -> SELECT n.diagnosis, n.ayurvedic_assessment, n.medicines, n.lifestyle_advice, n.diet_plan, n.follow_up_instructions, n.created_at FROM consultation_notes n JOIN consultations c ON n.consultation_id = c.id JOIN patients p ON c.patient_id = p.id WHERE p.client_id = 'AYU-000001' ORDER BY n.created_at DESC LIMIT 100;
+- "What was the BP / pulse / agni at the last visit for AYU-000001?" -> SELECT c.consultation_status, c.completed_at, c.intake_data->'vitals'->>'bp_systolic' AS bp_sys, c.intake_data->'vitals'->>'bp_diastolic' AS bp_dia, c.intake_data->'vitals'->>'pulse' AS pulse, c.intake_data->'assessment'->>'agni' AS agni FROM consultations c JOIN patients p ON c.patient_id = p.id WHERE p.client_id = 'AYU-000001' AND c.intake_data->'vitals'->>'bp_systolic' IS NOT NULL AND c.intake_data->'vitals'->>'bp_systolic' <> '' ORDER BY c.completed_at DESC NULLS LAST, c.created_at DESC LIMIT 1;  -- singular "last visit" question: LIMIT 1 returns only the latest visit that recorded vitals; do NOT return vitals from older visits as if they were the latest.
+- "Show intake reports for AYU-000001" -> SELECT r.report_type, r.original_filename, r.uploaded_at FROM reports r JOIN patients p ON r.patient_id = p.id WHERE p.client_id = 'AYU-000001' AND r.report_type = 'intake_report' ORDER BY r.uploaded_at DESC LIMIT 100;
 - "How many appointments are scheduled today?" -> SELECT COUNT(*) AS scheduled_today FROM appointments a JOIN consultations c ON a.consultation_id = c.id WHERE a.scheduled_date = CURRENT_DATE AND c.doctor_id = '<DOCTOR_ID>';
+- "How many patients do I have?" -> SELECT COUNT(*) AS total_patients FROM patients;  -- NEVER add GROUP BY p.client_id to a count question unless the user asks for a per-patient breakdown; COUNT(*) with GROUP BY returns one count PER GROUP, not the total.
+- "What panchakarma procedures were recommended for AYU-000001?" -> SELECT c.intake_data->>'panchakarma_notes' AS panchakarma_notes FROM consultations c JOIN patients p ON c.patient_id = p.id WHERE p.client_id = 'AYU-000001' AND c.intake_data->>'panchakarma_notes' IS NOT NULL AND c.intake_data->>'panchakarma_notes' <> '' ORDER BY c.created_at DESC LIMIT 100;  -- panchakarma_notes is a top-level intake_data TEXT field, NOT a prescriptions row.
+- "What was the nadi pariksha / agni / koshtha for AYU-000001?" -> SELECT c.consultation_status, c.created_at, c.intake_data->'assessment'->>'nadi_pariksha' AS nadi_pariksha, c.intake_data->'assessment'->>'agni' AS agni, c.intake_data->'assessment'->>'koshtha' AS koshtha, c.intake_data->'assessment'->>'ama' AS ama FROM consultations c JOIN patients p ON c.patient_id = p.id WHERE p.client_id = 'AYU-000001' AND c.intake_data IS NOT NULL ORDER BY c.created_at DESC LIMIT 100;
 """
         return schema
 
@@ -179,6 +192,31 @@ EXAMPLES:
         result = self.db.execute(query).scalar_one_or_none()
         if not result:
             return None
+        return {
+            "patient_id": str(result.id),
+            "client_id": result.client_id,
+            "full_name": result.full_name,
+            "email": result.email,
+            "phone": result.phone,
+            "date_of_birth": self._serialize_value(result.date_of_birth),
+            "gender": result.gender,
+            "city": result.city,
+            "state": result.state
+        }
+
+    def find_patient_by_name(self, name: str) -> Optional[Dict[str, Any]]:
+        """
+        Resolve a patient by (partial) full name. Returns the patient dict
+        only when exactly one patient matches - ambiguous names return None
+        so the caller falls back to unscoped behavior rather than guessing.
+        """
+        if not name or not name.strip():
+            return None
+        query = select(Patient).where(Patient.full_name.ilike(f"%{name.strip()}%"))
+        results = self.db.execute(query).scalars().all()
+        if len(results) != 1:
+            return None
+        result = results[0]
         return {
             "patient_id": str(result.id),
             "client_id": result.client_id,
@@ -281,7 +319,7 @@ Generate the SQL query:
         bedrock_request = BedrockRequest(
             prompt=context,
             model_id=self.bedrock_service.model_id,
-            max_tokens=500,
+            max_tokens=1500,
             temperature=0.1,
             system_prompt="You are a SQL expert. Generate only SQL queries, no explanations."
         )

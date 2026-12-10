@@ -1,0 +1,20 @@
+# QA Automation dependencies
+# Install: pip install -r requirements-qa.txt
+
+# BDD
+pytest>=8.0,<9.0
+pytest-bdd>=7.0,<8.0
+
+# Browser automation
+selenium>=4.15,<5.0
+webdriver-manager>=4.0,<5.0
+
+# HTTP client for API tests / test data setup
+requests>=2.31,<3.0
+
+# Env loading
+python-dotenv>=1.0,<2.0
+
+# LLM evaluation (DeepEval) - optional, only needed for @deepeval tests
+deepeval>=2.0,<3.0
+openai>=1.0,<2.0

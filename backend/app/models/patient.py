@@ -58,6 +58,9 @@ class Patient(Base):
     # Location information
     city = Column(String(100), nullable=True)
     state = Column(String(100), nullable=True)
+
+    # Permanent birth constitution (Prakriti) - auto-fills intake forms
+    prakriti = Column(String(50), nullable=True)
     
     # Timestamps
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -81,6 +84,7 @@ class Patient(Base):
             "email": self.email,
             "city": self.city,
             "state": self.state,
+            "prakriti": self.prakriti,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None
         }

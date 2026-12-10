@@ -35,12 +35,17 @@ class IntentRouter:
             r"any documents?", r"any reports?",
             r"documents?\s+(attached|uploaded|available|on file|for|of|belonging)",
             r"reports?\s+(attached|uploaded|available|on file|for|of|belonging)",
-            r"(attached|uploaded)\s+(documents?|reports?)"
+            r"(attached|uploaded)\s+(documents?|reports?)",
+            # Ayurvedic intake-form fields stored in consultations.intake_data
+            r"pariksha", r"agni", r"ama\b", r"prakriti", r"vikriti", r"dosha",
+            r"panchakarma", r"vitals?", r"nadi\b", r"ashtavidha", r"koshtha",
+            r"srotas?", r"dhatu", r"intake"
         ],
         "rag_search": [
             r"document", r"report", r"file", r"upload", r"search.*document",
             r"what does.*say", r"mentioned", r"according to",
-            r"diagnosis", r"diagnosed",
+            r"diagnosis", r"diagnosed", r"diagnos",
+            r"assessment", r"impression", r"findings?", r"clinical",
             r"previous\s+(diagnosis|report|result|finding|test)"
         ],
         "analytics": [
@@ -178,8 +183,17 @@ class IntentRouter:
             and intent in self.SECONDARY_INTENT_WHITELIST
             and score >= 2
         ]
+        # Diagnosis/assessment findings live in BOTH structured intake_data
+        # and uploaded report chunks - always run RAG as a secondary tool
+        # for diagnosis-type questions even when keyword scoring is thin.
+        if (
+            'rag_search' not in candidates
+            and primary_intent in ('sql_query', 'patient_context')
+            and re.search(r'diagnos|assessment|impression|finding|pariksha|vikriti|agni|dosha|prakriti|koshtha|nadi|srotas|dhatu|\bama\b|follow.?up|review', query)
+        ):
+            candidates.append('rag_search')
         # Highest scoring first, cap at 2 secondary intents
-        candidates.sort(key=lambda i: scores[i], reverse=True)
+        candidates.sort(key=lambda i: scores.get(i, 0), reverse=True)
         return candidates[:2]
 
     def _classify_intent_with_llm(self, query: str) -> str:
@@ -365,27 +379,91 @@ Return ONLY the intent name (one of: sql_query, rag_search, analytics, patient_c
         
         return False
     
-    def extract_patient_reference(self, query: str) -> Optional[str]:
+    def extract_patient_candidates(self, query: str) -> List[str]:
         """
-        Extract patient reference from query (client_id or name).
-        
+        Extract ordered patient-reference candidates from a query
+        (client_id or name). Returns ALL plausible candidates - callers that
+        need a trustworthy ref must verify candidates against the patients
+        table (SQLTool.find_patient_by_name returns None on no/ambiguous
+        match), because the capitalized-token fallback below can pick up
+        non-name words like city or status values.
+
         Args:
             query: User query
-            
+
         Returns:
-            Patient reference string or None
+            Ordered list of candidate reference strings (may be empty)
         """
         # Try to extract client ID (AYU-XXXXXX format)
         client_id_match = re.search(r"AYU-\d+", query, re.IGNORECASE)
         if client_id_match:
-            return client_id_match.group(0).upper()
-        
-        # Try to extract patient name (simple heuristic)
-        name_match = re.search(r"patient\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)", query)
-        if name_match:
-            return name_match.group(1)
-        
-        return None
+            return [client_id_match.group(0).upper()]
+
+        # Try to extract patient name - several surface forms doctors use:
+        # "patient Saran", "patient Saran Manoharan", "Saran's reports",
+        # "for Saran", "about Hodor", "tell me about Saran Manoharan"
+        name_patterns = [
+            r"patient\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)",
+            r"\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)['’]s\b",
+            r"\b(?:for|about|of|regarding|re:?)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b",
+        ]
+        stopwords = {
+            'today', 'tomorrow', 'yesterday', 'patient', 'doctor', 'client',
+            'this', 'that', 'these', 'those', 'what', 'when', 'where', 'which',
+            'report', 'reports', 'document', 'documents', 'consultation',
+            'consultations', 'appointment', 'appointments', 'prescription',
+            'prescriptions', 'medicine', 'medicines', 'diagnosis', 'summary',
+            'profile', 'overview', 'details', 'history', 'records', 'status',
+            # common non-name capitalized words seen mid-query
+            'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday',
+            'sunday', 'january', 'february', 'march', 'april', 'may', 'june',
+            'july', 'august', 'september', 'october', 'november', 'december',
+            'morning', 'afternoon', 'evening', 'waiting', 'completed',
+            'scheduled', 'pending', 'booked', 'meeting', 'intake', 'vitals',
+            'zoom', 'india',
+        }
+        candidates: List[str] = []
+        seen = set()
+
+        def _add(candidate: str) -> None:
+            key = candidate.lower()
+            words = key.split()
+            if key not in seen and not all(w in stopwords for w in words):
+                seen.add(key)
+                candidates.append(candidate.strip())
+
+        for pattern in name_patterns:
+            for name_match in re.finditer(pattern, query):
+                _add(name_match.group(1))
+
+        # Fallback: bare capitalized names anywhere in the query, e.g.
+        # "How many appointments does Hodor have". Skips the sentence-initial
+        # word, ALL-CAPS tokens (statuses like MORNING), and words with
+        # underscores/digits. Candidates are DB-verified by the caller.
+        for match in re.finditer(r"\b([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]+)?)\b", query):
+            if match.start() == 0:
+                continue
+            candidate = match.group(1)
+            if '_' in candidate or candidate.isupper():
+                continue
+            _add(candidate)
+
+        return candidates
+
+    def extract_patient_reference(self, query: str) -> Optional[str]:
+        """
+        Extract the first patient reference (client_id or name) from a query.
+        For trustworthy resolution use extract_patient_candidates and verify
+        each candidate against the database.
+
+        Args:
+            query: User query
+
+        Returns:
+            Patient reference string or None
+        """
+        candidates = self.extract_patient_candidates(query)
+        return candidates[0] if candidates else None
     
     def suggest_analytics_type(self, query: str) -> str:
         """

@@ -83,53 +83,62 @@ class SESService:
         self,
         to_email: str,
         patient_name: str,
-        consultation_id: str,
-        reason: str
+        day: str,
+        session: str,
+        doctor_name: str
     ) -> Optional[str]:
         """
         Send consultation booking confirmation email.
-        
+
         Args:
             to_email: Patient email address
             patient_name: Patient name
-            consultation_id: Consultation UUID
-            reason: Consultation reason
-            
+            day: Appointment day (e.g. '2025-01-15')
+            session: Appointment session (e.g. 'MORNING')
+            doctor_name: Doctor name
+
         Returns:
             Message ID if successful
         """
-        subject = "Consultation Booking Confirmed"
-        
+        subject = "Consultation Booking Confirmed – Agamitra.ai"
+
         body_html = f"""
         <html>
         <head></head>
         <body>
             <h1>Consultation Booking Confirmed</h1>
-            <p>Dear {patient_name},</p>
-            <p>Your consultation has been successfully booked.</p>
-            <p><strong>Consultation ID:</strong> {consultation_id}</p>
-            <p><strong>Reason:</strong> {reason}</p>
-            <p>The doctor will review your request and schedule a meeting. You will receive another email with the meeting details.</p>
-            <p>Thank you for choosing our Ayurveda consultation service.</p>
+            <p>Hi {patient_name},</p>
+            <p>This is a confirmation email to acknowledge that your consultation booking with Agamitra.ai has been confirmed.</p>
+            <h3>Consultation Details:</h3>
+            <ul>
+                <li><strong>Day:</strong> {day}</li>
+                <li><strong>Session:</strong> {session}</li>
+                <li><strong>Doctor:</strong> {doctor_name}</li>
+            </ul>
+            <p>If you need to reschedule or make any changes, please contact us ahead of your scheduled session.</p>
+            <p>Best regards,<br>Agamitra.ai</p>
         </body>
         </html>
         """
-        
+
         body_text = f"""
-        Consultation Booking Confirmed
-        
-        Dear {patient_name},
-        
-        Your consultation has been successfully booked.
-        
-        Consultation ID: {consultation_id}
-        Reason: {reason}
-        
-        The doctor will review your request and schedule a meeting. You will receive another email with the meeting details.
-        
-        Thank you for choosing our Ayurveda consultation service.
+        Consultation Booking Confirmed – Agamitra.ai
+
+        Hi {patient_name},
+
+        This is a confirmation email to acknowledge that your consultation booking with Agamitra.ai has been confirmed.
+
+        Consultation Details:
+        Day: {day}
+        Session: {session}
+        Doctor: {doctor_name}
+
+        If you need to reschedule or make any changes, please contact us ahead of your scheduled session.
+
+        Best regards,
+        Agamitra.ai
         """
-        
+
         return self.send_email(to_email, subject, body_html, body_text)
     
     def send_meeting_scheduled_email(
@@ -261,24 +270,28 @@ class SESService:
         patient_name: str,
         doctor_name: str,
         consultation_id: str,
+        consultation_date: str,
+        session: str,
         report_attachments: List[dict],
         prescription_attachments: List[dict]
     ) -> Optional[str]:
         """
         Send email with reports and prescription PDFs attached.
-        
+
         Args:
             to_email: Patient email address
             patient_name: Patient name
             doctor_name: Doctor name
             consultation_id: Consultation UUID
+            consultation_date: Appointment date (e.g. '2025-01-15')
+            session: Appointment session (e.g. 'MORNING')
             report_attachments: List of dicts with 'filename' and 'data' (bytes) for reports
             prescription_attachments: List of dicts with 'filename' and 'data' (bytes) for prescriptions
-            
+
         Returns:
             Message ID if successful
         """
-        subject = "Your Consultation Documents"
+        subject = "Your Consultation Documents – Agamitra.ai"
         
         # Build attachment list for email body
         report_list_html = ""
@@ -306,30 +319,41 @@ class SESService:
         <head></head>
         <body>
             <h1>Your Consultation Documents</h1>
-            <p>Dear {patient_name},</p>
-            <p>Your doctor, {doctor_name}, has sent you the following documents for your consultation.</p>
-            <p><strong>Consultation ID:</strong> {consultation_id}</p>
+            <p>Hi {patient_name},</p>
+            <p>Thank you for consulting Dr. {doctor_name} at Agamitra.ai. Please find your consultation documents attached for your reference.</p>
+            <h3>Consultation Details:</h3>
+            <ul>
+                <li><strong>Consultation ID:</strong> {consultation_id}</li>
+                <li><strong>Date:</strong> {consultation_date}</li>
+                <li><strong>Session:</strong> {session}</li>
+                <li><strong>Doctor:</strong> Dr. {doctor_name}</li>
+            </ul>
             {report_list_html}
             {prescription_list_html}
-            <p>Please find the documents attached to this email. If you have any questions about these documents, please contact your doctor or our support team.</p>
-            <p>Thank you for choosing our Ayurveda consultation service.</p>
+            <p>Thank you for choosing Agamitra.ai. If you have any questions about your documents or need further assistance, please feel free to reach out.</p>
+            <p>Best regards,<br>Agamitra.ai</p>
         </body>
         </html>
         """
-        
+
         body_text = f"""
-        Your Consultation Documents
-        
-        Dear {patient_name},
-        
-        Your doctor, {doctor_name}, has sent you the following documents for your consultation.
-        
+        Your Consultation Documents – Agamitra.ai
+
+        Hi {patient_name},
+
+        Thank you for consulting Dr. {doctor_name} at Agamitra.ai. Please find your consultation documents attached for your reference.
+
+        Consultation Details:
         Consultation ID: {consultation_id}
+        Date: {consultation_date}
+        Session: {session}
+        Doctor: Dr. {doctor_name}
         {report_list_text}
         {prescription_list_text}
-        Please find the documents attached to this email. If you have any questions about these documents, please contact your doctor or our support team.
-        
-        Thank you for choosing our Ayurveda consultation service.
+        Thank you for choosing Agamitra.ai. If you have any questions about your documents or need further assistance, please feel free to reach out.
+
+        Best regards,
+        Agamitra.ai
         """
         
         try:

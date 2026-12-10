@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import apiClient from '../../services/api';
+import PageBackground from '../../components/PageBackground';
 
 function ClientSearch() {
   const [searchQuery, setSearchQuery] = useState('');
@@ -80,16 +81,17 @@ function ClientSearch() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-violet-100">
+    <div className="min-h-screen">
+      <PageBackground />
       <div className="container mx-auto px-4 py-8">
         {/* Header */}
-        <div className="bg-white rounded-lg shadow-lg p-6 mb-6">
-          <h1 className="text-3xl font-bold text-blue-800 mb-2">Client Search</h1>
+        <div className="glass rounded-lg shadow-lg p-6 mb-6">
+          <h1 className="text-xl font-bold text-blue-800 mb-2">Client Search</h1>
           <p className="text-gray-600">Search for patients by name, client ID, or email</p>
         </div>
 
         {/* Search Form */}
-        <div className="bg-white rounded-lg shadow-lg p-6 mb-6">
+        <div className="glass rounded-lg shadow-lg p-6 mb-6">
           <form onSubmit={handleSearch} className="flex space-x-4">
             <input
               type="text"
@@ -101,7 +103,7 @@ function ClientSearch() {
             <button
               type="submit"
               disabled={loading}
-              className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition font-medium disabled:opacity-50"
+              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition font-medium disabled:opacity-50"
             >
               {loading ? 'Searching...' : 'Search'}
             </button>
@@ -117,7 +119,7 @@ function ClientSearch() {
 
         {/* Search Results */}
         {patients.length > 0 && !showPatientDetail && (
-          <div className="bg-white rounded-lg shadow-lg p-6">
+          <div className="glass rounded-lg shadow-lg p-6">
             <h2 className="text-xl font-semibold text-blue-800 mb-4">Search Results ({patients.length})</h2>
             <div className="space-y-4">
               {patients.map((patient) => (
@@ -147,7 +149,7 @@ function ClientSearch() {
         {/* Patient Detail Modal */}
         {showPatientDetail && selectedPatient && (
           <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-lg shadow-lg p-8 w-full max-w-4xl mx-4 max-h-[90vh] overflow-y-auto">
+            <div className="glass rounded-lg shadow-lg p-6 w-full max-w-4xl mx-4 max-h-[90vh] overflow-y-auto">
               <div className="flex justify-between items-center mb-6">
                 <h2 className="text-2xl font-bold text-blue-800">Patient Details</h2>
                 <button

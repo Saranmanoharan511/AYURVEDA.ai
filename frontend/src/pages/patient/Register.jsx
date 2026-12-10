@@ -8,6 +8,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import PageBackground from '../../components/PageBackground';
 
 const PatientRegister = () => {
   const navigate = useNavigate();
@@ -97,10 +98,11 @@ const PatientRegister = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-green-50 to-teal-50 flex items-center justify-center p-4">
-      <div className="max-w-md w-full bg-white rounded-lg shadow-xl p-8">
+    <div className="min-h-screen flex items-center justify-center p-4">
+      <PageBackground />
+      <div className="max-w-md w-full glass rounded-lg shadow-xl p-6">
         <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-gray-800">Patient Registration</h1>
+          <h1 className="text-xl font-bold text-gray-800">Patient Registration</h1>
           <p className="text-gray-600 mt-2">Create your account to get started</p>
         </div>
 

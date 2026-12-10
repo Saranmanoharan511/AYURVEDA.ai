@@ -8,12 +8,14 @@ This module defines FastAPI endpoints for the clinical/business system:
 - Consultation notes
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Body
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import List
 from uuid import UUID
+import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, date as date_type
 
 from app.db.session import get_db
 from app.core.auth import get_current_user
@@ -37,7 +39,8 @@ from app.schemas.clinical import (
     ConsultationCreate, ConsultationUpdate, ConsultationResponse, ConsultationWithDetails,
     AppointmentCreate, AppointmentUpdate, AppointmentResponse,
     ConsultationNoteCreate, ConsultationNoteUpdate, ConsultationNoteResponse,
-    PrescriptionCreate, PrescriptionUpdate, PrescriptionResponse, PrescriptionDocumentResponse
+    PrescriptionCreate, PrescriptionUpdate, PrescriptionResponse, PrescriptionDocumentResponse,
+    SESSION_CAPACITY, DAILY_CAPACITY
 )
 
 router = APIRouter()
@@ -52,29 +55,13 @@ async def list_patients(
     db: Session = Depends(get_db)
 ):
     """
-    List all patients the current doctor has consultations with.
-    
-    This endpoint is for the doctor client search functionality.
-    Doctors can only see patients they have consultations with.
+    List all patients in the database.
+
+    This endpoint is for the doctor client search / patient directory.
+    Any authenticated doctor can view the full patient directory.
     """
-    # Get doctor ID
-    from app.models.doctor import Doctor
-    doctor = db.query(Doctor).filter(Doctor.user_id == current_user.id).first()
-    if not doctor:
-        raise HTTPException(status_code=404, detail="Doctor profile not found")
-    
-    # Get patients the doctor has consultations with
-    from app.models.consultation import Consultation
-    consultations = db.query(Consultation).filter(
-        Consultation.doctor_id == doctor.id
-    ).all()
-    
-    # Get unique patient IDs
-    patient_ids = list(set([c.patient_id for c in consultations]))
-    
-    # Get patient records
-    patients = db.query(Patient).filter(Patient.id.in_(patient_ids)).all()
-    
+    patients = db.query(Patient).all()
+
     return [PatientResponse.model_validate(p) for p in patients]
 
 
@@ -212,18 +199,28 @@ async def get_my_consultations(
     consultations = db.query(Consultation).filter(
         Consultation.patient_id == patient.id
     ).order_by(Consultation.created_at.desc()).all()
-    
-    # Add patient details to each consultation
+
+    # Batch-fetch appointments for all consultations (avoids N+1 queries)
+    appointment_map = {}
+    if consultations:
+        consultation_ids = [c.id for c in consultations]
+        for appt in db.query(Appointment).filter(
+            Appointment.consultation_id.in_(consultation_ids)
+        ).all():
+            appointment_map[appt.consultation_id] = appt
+
+    # Add patient and appointment details to each consultation
     result = []
     for consultation in consultations:
+        appointment = appointment_map.get(consultation.id)
         result.append(ConsultationWithDetails(
             **consultation.to_dict(),
             patient=patient.to_dict(),
             doctor=None,
-            appointment=None,
+            appointment=appointment.to_dict() if appointment else None,
             notes=None
         ))
-    
+
     return result
 
 
@@ -235,26 +232,52 @@ async def get_patient_consultations(
 ):
     """
     Get a patient's consultation history.
-    
-    Doctors can only access patients they have consultations with.
+
+    Any doctor can view a patient profile, but only sees consultations
+    assigned to themselves - other doctors' records stay private.
     """
-    # Check doctor-patient authorization
-    check_doctor_patient_access(current_user, str(patient_id), db)
-    
     patient = db.query(Patient).filter(Patient.id == patient_id).first()
     if not patient:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Patient not found"
         )
-    
+
+    doctor = db.query(Doctor).filter(Doctor.user_id == current_user.id).first()
+    if not doctor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Doctor profile not found"
+        )
+
     consultations = db.query(Consultation).filter(
-        Consultation.patient_id == patient_id
+        Consultation.patient_id == patient_id,
+        Consultation.doctor_id == doctor.id
     ).order_by(Consultation.created_at.desc()).all()
-    
+
+    # Batch-fetch appointments for all consultations (avoids N+1 queries)
+    appointment_map = {}
+    if consultations:
+        consultation_ids = [c.id for c in consultations]
+        for appt in db.query(Appointment).filter(
+            Appointment.consultation_id.in_(consultation_ids)
+        ).all():
+            appointment_map[appt.consultation_id] = appt
+
+    consultation_details = []
+    for consultation in consultations:
+        appointment = appointment_map.get(consultation.id)
+        consultation_details.append(ConsultationWithDetails(
+            **consultation.to_dict(),
+            patient=None,
+            doctor=None,
+            appointment=appointment.to_dict() if appointment else None,
+            notes=None
+        ))
+
     return PatientWithConsultations(
         **patient.to_dict(),
-        consultations=[consultation.to_dict() for consultation in consultations]
+        consultations=consultation_details
     )
 
 
@@ -381,23 +404,85 @@ async def create_consultation(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No active doctors available"
         )
-    
+
+    # In-clinic slot booking: date + session must be provided together
+    has_slot = consultation_data.scheduled_date is not None or consultation_data.session is not None
+    if has_slot and (consultation_data.scheduled_date is None or consultation_data.session is None):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Both scheduled_date and session are required for slot booking"
+        )
+
+    appointment_status = "APPOINTMENT_BOOKED"
+    appointment_kwargs = {}
+    if has_slot:
+        if consultation_data.scheduled_date < date_type.today():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot book a consultation for a past date"
+            )
+
+        # Capacity checks: max SESSION_CAPACITY per session, DAILY_CAPACITY per day
+        active_statuses = (
+            "WAITING_FOR_CONSULTATION",
+            "APPOINTMENT_BOOKED",
+            "WAITING_FOR_MEETING_SCHEDULE",
+            "MEETING_SCHEDULED",
+        )
+        # Appointments for the day joined with their patient_id (single query)
+        day_rows = (
+            db.query(Appointment, Consultation.patient_id)
+            .join(Consultation, Appointment.consultation_id == Consultation.id)
+            .filter(
+                Consultation.doctor_id == doctor.id,
+                Appointment.scheduled_date == consultation_data.scheduled_date,
+                Appointment.status.in_(active_statuses),
+            )
+            .all()
+        )
+        if len(day_rows) >= DAILY_CAPACITY:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"This date is fully booked ({DAILY_CAPACITY} patients per day)"
+            )
+        session_rows = [row for row in day_rows if row[0].session == consultation_data.session]
+        if len(session_rows) >= SESSION_CAPACITY:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"The {consultation_data.session.lower()} session is fully booked ({SESSION_CAPACITY} patients per session)"
+            )
+
+        # Prevent the same patient double-booking the same slot
+        if any(row[1] == patient.id for row in session_rows):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="You already have a consultation booked for this session"
+            )
+
+        appointment_status = "WAITING_FOR_CONSULTATION"
+        appointment_kwargs = {
+            "scheduled_date": consultation_data.scheduled_date,
+            "session": consultation_data.session,
+        }
+
+    consultation_status = appointment_status if has_slot else "APPOINTMENT_BOOKED"
     consultation = Consultation(
         patient_id=patient.id,
         doctor_id=doctor.id,
         reason=consultation_data.reason,
         description=consultation_data.description,
-        consultation_status="APPOINTMENT_BOOKED"
+        consultation_status=consultation_status
     )
-    
+
     db.add(consultation)
     db.commit()
     db.refresh(consultation)
-    
+
     # Create appointment record
     appointment = Appointment(
         consultation_id=consultation.id,
-        status="APPOINTMENT_BOOKED"
+        status=appointment_status,
+        **appointment_kwargs
     )
     db.add(appointment)
     db.commit()
@@ -407,16 +492,18 @@ async def create_consultation(
         from app.models.user import User as UserModel
         patient_user = db.query(UserModel).filter(UserModel.id == patient.user_id).first()
         if patient_user:
-            sqs_service.send_email_message(
+            await asyncio.to_thread(
+                sqs_service.send_email_message,
                 user_id=str(patient_user.id),
                 event_type='CONSULTATION_BOOKED',
                 recipient_email=patient_user.email,
-                subject='Consultation Booking Confirmed',
-                body=f'Your consultation has been successfully booked.',
+                subject='Consultation Booking Confirmed – Agamitra.ai',
+                body=f'Your consultation booking with Agamitra.ai has been confirmed.',
                 metadata={
                     'patient_name': patient.full_name,
-                    'consultation_id': str(consultation.id),
-                    'reason': consultation.reason
+                    'day': consultation_data.scheduled_date.isoformat() if consultation_data.scheduled_date else 'To be scheduled',
+                    'session': consultation_data.session or 'To be scheduled',
+                    'doctor_name': doctor.name
                 }
             )
     except Exception as e:
@@ -503,8 +590,32 @@ async def update_consultation_status(
             detail="Not authorized to update this consultation"
         )
     
-    # Update fields if provided
+    # Enforce start/end-once semantics for in-clinic consultations
     update_data = consultation_data.model_dump(exclude_unset=True)
+    if 'started_at' in update_data:
+        if consultation.started_at is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Consultation has already been started"
+            )
+        if consultation.consultation_status in ("CONSULTATION_COMPLETED", "CONSULTATION_CLOSED"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot start a completed consultation"
+            )
+    if update_data.get('consultation_status') == 'CONSULTATION_COMPLETED':
+        if consultation.consultation_status in ("CONSULTATION_COMPLETED", "CONSULTATION_CLOSED"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Consultation is already completed"
+            )
+        if consultation.started_at is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Consultation must be started before it can be completed"
+            )
+
+    # Update fields if provided
     for field, value in update_data.items():
         setattr(consultation, field, value)
 
@@ -547,20 +658,299 @@ async def get_doctor_consultations(
         query = query.filter(Consultation.consultation_status == status_filter)
     
     consultations = query.order_by(Consultation.created_at.desc()).all()
-    
-    # Add patient details to each consultation
+
+    # Batch-fetch patients and appointments (avoids N+1 queries)
+    patient_map = {}
+    appointment_map = {}
+    if consultations:
+        patient_ids = list({c.patient_id for c in consultations})
+        consultation_ids = [c.id for c in consultations]
+        for p in db.query(Patient).filter(Patient.id.in_(patient_ids)).all():
+            patient_map[p.id] = p
+        for appt in db.query(Appointment).filter(
+            Appointment.consultation_id.in_(consultation_ids)
+        ).all():
+            appointment_map[appt.consultation_id] = appt
+
+    # Add patient and appointment details to each consultation
     result = []
     for consultation in consultations:
-        patient = db.query(Patient).filter(Patient.id == consultation.patient_id).first()
+        patient = patient_map.get(consultation.patient_id)
+        appointment = appointment_map.get(consultation.id)
         result.append(ConsultationWithDetails(
             **consultation.to_dict(),
             patient=patient.to_dict() if patient else None,
             doctor=None,
-            appointment=None,
+            appointment=appointment.to_dict() if appointment else None,
             notes=None
         ))
-    
+
     return result
+
+
+@router.get("/doctors/me/appointments/calendar")
+async def get_appointment_calendar(
+    month: str = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_doctor)
+):
+    """
+    Get appointment counts per day for the current month (YYYY-MM).
+    Returns a map of 'YYYY-MM-DD' -> number of active appointments.
+    """
+    doctor = db.query(Doctor).filter(Doctor.user_id == current_user.id).first()
+    if not doctor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Doctor profile not found"
+        )
+
+    # Default to current month
+    if month:
+        try:
+            year, mon = int(month.split("-")[0]), int(month.split("-")[1])
+        except (ValueError, IndexError):
+            raise HTTPException(status_code=400, detail="month must be in YYYY-MM format")
+    else:
+        now = datetime.now()
+        year, mon = now.year, now.month
+
+    from calendar import monthrange
+    last_day = monthrange(year, mon)[1]
+    month_start = date_type(year, mon, 1)
+    month_end = date_type(year, mon, last_day)
+
+    active_statuses = (
+        "WAITING_FOR_CONSULTATION",
+        "APPOINTMENT_BOOKED",
+        "WAITING_FOR_MEETING_SCHEDULE",
+        "MEETING_SCHEDULED",
+    )
+
+    rows = (
+        db.query(Appointment.scheduled_date, func.count(Appointment.id))
+        .join(Consultation, Appointment.consultation_id == Consultation.id)
+        .filter(
+            Consultation.doctor_id == doctor.id,
+            Appointment.scheduled_date >= month_start,
+            Appointment.scheduled_date <= month_end,
+            Appointment.status.in_(active_statuses),
+        )
+        .group_by(Appointment.scheduled_date)
+        .all()
+    )
+
+    counts = {d.isoformat(): 0 for d in
+              (month_start.fromordinal(month_start.toordinal() + i) for i in range(last_day))}
+    for scheduled_date, count in rows:
+        if scheduled_date:
+            counts[scheduled_date.isoformat()] = count
+
+    return {"month": f"{year:04d}-{mon:02d}", "counts": counts}
+
+
+@router.get("/doctors/me/appointments/day")
+async def get_appointments_for_day(
+    date: str = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_doctor)
+):
+    """
+    Get appointments for a specific date (YYYY-MM-DD) for the current doctor.
+    Returns appointments ordered by booking time (consultation.created_at ASC),
+    each with patient and consultation details for the day-view popup.
+    """
+    doctor = db.query(Doctor).filter(Doctor.user_id == current_user.id).first()
+    if not doctor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Doctor profile not found"
+        )
+
+    if not date:
+        raise HTTPException(status_code=400, detail="date parameter is required (YYYY-MM-DD)")
+    try:
+        target_date = date_type.fromisoformat(date)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="date must be in YYYY-MM-DD format")
+
+    active_statuses = (
+        "WAITING_FOR_CONSULTATION",
+        "APPOINTMENT_BOOKED",
+        "WAITING_FOR_MEETING_SCHEDULE",
+        "MEETING_SCHEDULED",
+        "CONSULTATION_COMPLETED",
+        "WAITING_FOR_DOCTOR_REPORT",
+        "REPORT_UPLOADED",
+        "REPORT_SENT",
+        "CONSULTATION_CLOSED",
+    )
+
+    rows = (
+        db.query(Appointment, Consultation, Patient)
+        .join(Consultation, Appointment.consultation_id == Consultation.id)
+        .join(Patient, Consultation.patient_id == Patient.id)
+        .filter(
+            Consultation.doctor_id == doctor.id,
+            Appointment.scheduled_date == target_date,
+            Appointment.status.in_(active_statuses),
+        )
+        .order_by(Consultation.created_at.asc())
+        .all()
+    )
+
+    return [
+        {
+            "appointment_id": str(appointment.id),
+            "session": appointment.session,
+            "status": appointment.status,
+            "scheduled_date": appointment.scheduled_date.isoformat() if appointment.scheduled_date else None,
+            "patient_id": str(patient.id),
+            "patient_name": patient.full_name,
+            "client_id": patient.client_id,
+            "consultation_id": str(consultation.id),
+            "reason": consultation.reason,
+            "consultation_status": consultation.consultation_status,
+            "started_at": consultation.started_at.isoformat() if consultation.started_at else None,
+            "completed_at": consultation.completed_at.isoformat() if consultation.completed_at else None,
+            "booked_at": consultation.created_at.isoformat() if consultation.created_at else None,
+        }
+        for appointment, consultation, patient in rows
+    ]
+
+
+@router.put("/consultations/{consultation_id}/intake", response_model=ConsultationResponse)
+async def save_consultation_intake(
+    consultation_id: UUID,
+    intake_data: dict,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_doctor)
+):
+    """
+    Save structured Ayurvedic intake data for a consultation.
+
+    Stores the payload in consultations.intake_data (JSONB) and, if a
+    'prakriti' value is included, persists it on the patient record as the
+    permanent birth-constitution baseline.
+
+    Only doctors assigned to the consultation can save intake data.
+    """
+    consultation = db.query(Consultation).filter(Consultation.id == consultation_id).first()
+    if not consultation:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Consultation not found"
+        )
+
+    doctor = db.query(Doctor).filter(Doctor.user_id == current_user.id).first()
+    if not doctor or consultation.doctor_id != doctor.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized to update this consultation"
+        )
+
+    consultation.intake_data = intake_data
+
+    # Prakriti is a patient-level permanent baseline - persist corrections too
+    prakriti = intake_data.get('prakriti') if isinstance(intake_data, dict) else None
+    if prakriti:
+        patient = db.query(Patient).filter(Patient.id == consultation.patient_id).first()
+        if patient:
+            patient.prakriti = prakriti
+
+    db.commit()
+    db.refresh(consultation)
+
+    # Regenerate the intake report PDF (latest version only). Failures here
+    # must not fail the intake save itself.
+    try:
+        _regenerate_intake_report(db, consultation, doctor, current_user, intake_data)
+    except Exception as e:
+        db.rollback()
+        logger.error(f"Failed to regenerate intake report for consultation {consultation_id}: {str(e)}", exc_info=True)
+
+    return consultation
+
+
+def _regenerate_intake_report(db: Session, consultation: Consultation, doctor: Doctor, current_user: User, intake_data: dict):
+    """
+    (Re)generate the intake report PDF for a consultation.
+
+    Deletes any previous intake_report rows/S3 objects so only the latest
+    version exists, then creates a new Report row with upload_status=COMPLETED
+    and processing_status=SKIPPED (intake PDFs are not sent to RAG).
+    """
+    from app.models.report import Report
+
+    # Remove previous intake report versions
+    old_reports = db.query(Report).filter(
+        Report.consultation_id == consultation.id,
+        Report.report_type == 'intake_report'
+    ).all()
+    for old in old_reports:
+        try:
+            s3_service.delete_object(old.s3_object_key)
+        except Exception as e:
+            logger.warning(f"Failed to delete old intake report {old.s3_object_key}: {str(e)}")
+        db.delete(old)
+
+    patient = db.query(Patient).filter(Patient.id == consultation.patient_id).first()
+    appointment = db.query(Appointment).filter(Appointment.consultation_id == consultation.id).first()
+    prescriptions = db.query(Prescription).filter(
+        Prescription.consultation_id == consultation.id
+    ).order_by(Prescription.created_at.asc()).all()
+
+    consultation_date = (
+        appointment.scheduled_date.strftime('%Y-%m-%d')
+        if appointment and appointment.scheduled_date
+        else consultation.created_at.strftime('%Y-%m-%d')
+    )
+
+    pdf_buffer = pdf_service.generate_intake_report_pdf(
+        patient_name=patient.full_name if patient else 'N/A',
+        patient_email=patient.email if patient else '',
+        doctor_name=doctor.name,
+        doctor_qualifications=doctor.qualifications or 'N/A',
+        consultation_id=str(consultation.id),
+        consultation_date=consultation_date,
+        intake_data=intake_data or {},
+        prescriptions=[
+            {
+                'name': p.name,
+                'aushadha_kala': p.aushadha_kala,
+                'anupana': p.anupana,
+                'notes': p.notes
+            }
+            for p in prescriptions
+        ]
+    )
+
+    pdf_bytes = pdf_buffer.getvalue()
+    timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
+    filename = f"intake_report_{consultation.id}_{timestamp}.pdf"
+    object_key = f"reports/{consultation.id}/{filename}"
+
+    s3_service.upload_file(
+        file_data=pdf_bytes,
+        object_key=object_key,
+        content_type='application/pdf'
+    )
+
+    report = Report(
+        consultation_id=consultation.id,
+        patient_id=consultation.patient_id,
+        report_type='intake_report',
+        s3_object_key=object_key,
+        original_filename=filename,
+        content_type='application/pdf',
+        file_size=len(pdf_bytes),
+        upload_status='COMPLETED',
+        processing_status='SKIPPED',
+        uploaded_by=current_user.id
+    )
+    db.add(report)
+    db.commit()
+    logger.info(f"Intake report regenerated for consultation {consultation.id}: {object_key}")
 
 
 # ============ Appointment Endpoints ============
@@ -607,92 +997,6 @@ async def update_appointment(
     
     return appointment
 
-
-@router.post("/consultations/{consultation_id}/schedule-meeting", response_model=AppointmentResponse)
-async def schedule_meeting(
-    consultation_id: UUID,
-    appointment_data: AppointmentUpdate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_doctor)
-):
-    """
-    Schedule a meeting for a consultation.
-    
-    This is a convenience endpoint that updates the appointment with meeting details
-    and transitions the consultation status to MEETING_SCHEDULED.
-    """
-    consultation = db.query(Consultation).filter(Consultation.id == consultation_id).first()
-    if not consultation:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Consultation not found"
-        )
-    
-    # Verify doctor is assigned to this consultation
-    doctor = db.query(Doctor).filter(Doctor.user_id == current_user.id).first()
-    if not doctor or consultation.doctor_id != doctor.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized to schedule this consultation"
-        )
-    
-    # Get or create appointment
-    appointment = db.query(Appointment).filter(Appointment.consultation_id == consultation_id).first()
-    if not appointment:
-        appointment = Appointment(consultation_id=consultation_id, status="APPOINTMENT_BOOKED")
-        db.add(appointment)
-    
-    # Update appointment details
-    if appointment_data.scheduled_date:
-        appointment.scheduled_date = appointment_data.scheduled_date
-    if appointment_data.scheduled_time:
-        appointment.scheduled_time = appointment_data.scheduled_time
-    if appointment_data.timezone:
-        appointment.timezone = appointment_data.timezone
-    if appointment_data.zoom_meeting_url:
-        appointment.zoom_meeting_url = appointment_data.zoom_meeting_url
-    
-    # Update status
-    appointment.status = "MEETING_SCHEDULED"
-    consultation.consultation_status = "MEETING_SCHEDULED"
-    
-    db.commit()
-    db.refresh(appointment)
-    
-    # Queue email notification for meeting scheduled
-    try:
-        from app.models.user import User as UserModel
-        patient = db.query(Patient).filter(Patient.id == consultation.patient_id).first()
-        
-        if not patient:
-            logger.warning(f"Patient not found for consultation {consultation_id}, cannot send meeting scheduled email")
-        else:
-            patient_user = db.query(UserModel).filter(UserModel.id == patient.user_id).first()
-            if not patient_user:
-                logger.warning(f"User not found for patient {patient.id}, cannot send meeting scheduled email")
-            elif not doctor:
-                logger.warning(f"Doctor not found for consultation {consultation_id}, cannot send meeting scheduled email")
-            else:
-                sqs_service.send_email_message(
-                    user_id=str(patient_user.id),
-                    event_type='MEETING_SCHEDULED',
-                    recipient_email=patient_user.email,
-                    subject='Meeting Scheduled',
-                    body=f'Your consultation meeting has been scheduled.',
-                    metadata={
-                        'patient_name': patient.full_name,
-                        'doctor_name': doctor.name,
-                        'scheduled_date': str(appointment.scheduled_date) if appointment.scheduled_date else None,
-                        'scheduled_time': str(appointment.scheduled_time) if appointment.scheduled_time else None,
-                        'timezone': appointment.timezone,
-                        'zoom_meeting_url': appointment.zoom_meeting_url
-                    }
-                )
-                logger.info(f"Meeting scheduled email queued successfully for consultation {consultation_id}")
-    except Exception as e:
-        logger.error(f"Failed to queue meeting scheduled email for consultation {consultation_id}: {str(e)}")
-    
-    return appointment
 
 
 # ============ Consultation Note Endpoints ============
@@ -836,10 +1140,8 @@ async def create_prescription(
         patient_id=consultation.patient_id,
         doctor_id=doctor.id,
         name=prescription_data.name,
-        morning_dosage=prescription_data.morning_dosage,
-        afternoon_dosage=prescription_data.afternoon_dosage,
-        night_dosage=prescription_data.night_dosage,
-        food_timing=prescription_data.food_timing,
+        aushadha_kala=prescription_data.aushadha_kala,
+        anupana=prescription_data.anupana,
         notes=prescription_data.notes
     )
     
@@ -1016,10 +1318,8 @@ async def generate_prescription_pdf(
         prescription_data = [
             {
                 'name': p.name,
-                'morning_dosage': p.morning_dosage,
-                'afternoon_dosage': p.afternoon_dosage,
-                'night_dosage': p.night_dosage,
-                'food_timing': p.food_timing,
+                'aushadha_kala': p.aushadha_kala,
+                'anupana': p.anupana,
                 'notes': p.notes
             }
             for p in prescriptions
@@ -1248,14 +1548,17 @@ async def get_consultation_prescription_documents(
 @router.post("/consultations/{consultation_id}/send-documents")
 async def send_consultation_documents(
     consultation_id: UUID,
+    payload: dict = Body(default=None),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_doctor)
 ):
     """
-    Send all consultation documents (reports and prescriptions) to the patient via email.
-    
+    Send consultation documents (reports and prescription PDFs) to the patient via email.
+
     Only doctors can send documents for consultations they are assigned to.
-    This endpoint downloads all reports and prescription PDFs from S3 and attaches them to an email.
+    This endpoint downloads the selected reports and prescription PDFs from S3
+    and attaches them to an email. If no selection is provided, all documents
+    for the consultation are sent.
     """
     try:
         # Get consultation
@@ -1291,17 +1594,32 @@ async def send_consultation_documents(
                 detail="Patient user not found"
             )
         
-        # Get all reports for this consultation
+        # Optional selection of specific documents to send
+        report_ids = None
+        prescription_doc_ids = None
+        if isinstance(payload, dict):
+            report_ids = payload.get('report_ids')
+            prescription_doc_ids = payload.get('prescription_document_ids')
+
+        # Get reports for this consultation (optionally filtered to selection)
         from app.models.report import Report
-        reports = db.query(Report).filter(
+        reports_query = db.query(Report).filter(
             Report.consultation_id == consultation_id,
             Report.upload_status == 'COMPLETED'
-        ).all()
-        
-        # Get all prescription documents for this consultation
-        prescription_documents = db.query(PrescriptionDocument).filter(
+        )
+        if report_ids is not None:
+            reports_query = reports_query.filter(Report.id.in_([UUID(str(r)) for r in report_ids]))
+        reports = reports_query.all()
+
+        # Get prescription documents for this consultation (optionally filtered)
+        prescription_query = db.query(PrescriptionDocument).filter(
             PrescriptionDocument.consultation_id == consultation_id
-        ).all()
+        )
+        if prescription_doc_ids is not None:
+            prescription_query = prescription_query.filter(
+                PrescriptionDocument.id.in_([UUID(str(d)) for d in prescription_doc_ids])
+            )
+        prescription_documents = prescription_query.all()
         
         if not reports and not prescription_documents:
             raise HTTPException(
@@ -1333,12 +1651,23 @@ async def send_consultation_documents(
             except Exception as e:
                 logger.error(f"Failed to download prescription document {doc.id}: {str(e)}")
         
+        # Get appointment details for the email (date/session)
+        appointment = db.query(Appointment).filter(
+            Appointment.consultation_id == consultation_id
+        ).first()
+        consultation_date = (
+            appointment.scheduled_date.isoformat() if appointment and appointment.scheduled_date else 'To be scheduled'
+        )
+        session = (appointment.session if appointment and appointment.session else 'To be scheduled')
+
         # Send email with attachments
         message_id = ses_service.send_documents_email(
             to_email=patient_user.email,
             patient_name=patient.full_name,
             doctor_name=doctor.name,
             consultation_id=str(consultation_id),
+            consultation_date=consultation_date,
+            session=session,
             report_attachments=report_attachments,
             prescription_attachments=prescription_attachments
         )

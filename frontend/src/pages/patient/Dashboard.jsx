@@ -1,46 +1,52 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { useToast } from '../../contexts/ToastContext';
 import apiClient from '../../services/api';
+import PageBackground from '../../components/PageBackground';
+import MonthlyCalendar from '../../components/MonthlyCalendar';
+import BookingModal from '../../components/BookingModal';
+import PatientConsultationPanel from '../../components/PatientConsultationPanel';
 
 function PatientDashboard() {
   const { user, logout } = useAuth();
+  const toast = useToast();
   const navigate = useNavigate();
   const [patient, setPatient] = useState(null);
   const [consultations, setConsultations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [profileEditing, setProfileEditing] = useState(false);
   const [profileData, setProfileData] = useState({});
-  const [showConsultationModal, setShowConsultationModal] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
   const [selectedConsultation, setSelectedConsultation] = useState(null);
-  const [consultationDetails, setConsultationDetails] = useState(null);
-  const [activeTab, setActiveTab] = useState('reports');
-  const [reports, setReports] = useState([]);
-  const [prescriptions, setPrescriptions] = useState([]);
-  const [patientUploads, setPatientUploads] = useState([]);
-  const [loadingDocuments, setLoadingDocuments] = useState(false);
+  const [consultationView, setConsultationView] = useState('history'); // 'history' | 'book'
+  const [bookingDate, setBookingDate] = useState(null);
+  const [bookingLoading, setBookingLoading] = useState(false);
+  const [bookingError, setBookingError] = useState(null);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   useEffect(() => {
     fetchPatientData();
   }, []);
 
-  const fetchPatientData = async () => {
+  // silent=true refreshes data in place without unmounting the page
+  const fetchPatientData = async (silent = false) => {
     try {
-      setLoading(true);
-      // Fetch patient profile
-      const patientResponse = await apiClient.get('/api/v1/clinical/patients/me');
+      if (!silent) setLoading(true);
+      const [patientResponse, consultationsResponse] = await Promise.all([
+        apiClient.get('/api/v1/clinical/patients/me'),
+        apiClient.get('/api/v1/clinical/patients/me/consultations')
+      ]);
       setPatient(patientResponse.data);
       setProfileData(patientResponse.data);
-
-      // Fetch consultations
-      const consultationsResponse = await apiClient.get('/api/v1/clinical/patients/me/consultations');
       setConsultations(consultationsResponse.data);
     } catch (err) {
-      setError('Failed to load patient data');
+      if (!silent) setError('Failed to load patient data');
       console.error('Error fetching patient data:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -49,42 +55,71 @@ function PatientDashboard() {
     navigate('/', { replace: true });
   };
 
+  const openProfileModal = () => {
+    setProfileData(patient || {});
+    setProfileEditing(false);
+    setShowProfileModal(true);
+  };
+
   const handleProfileUpdate = async (e) => {
     e.preventDefault();
+    setProfileSaving(true);
     try {
-      await apiClient.put('/api/v1/clinical/patients/me', profileData);
-      setPatient(profileData);
-      setShowProfileModal(false);
-      alert('Profile updated successfully');
+      const response = await apiClient.put('/api/v1/clinical/patients/me', profileData);
+      setPatient(response.data);
+      setProfileData(response.data);
+      setProfileEditing(false);
+      toast.success('Profile updated successfully');
     } catch (err) {
-      alert('Failed to update profile');
+      toast.error('Failed to update profile');
       console.error('Error updating profile:', err);
+    } finally {
+      setProfileSaving(false);
     }
   };
 
-  const handleConsultationClick = async (consultation) => {
+  // Dates the patient has booked: blue outline; completed consultations: green
+  const markedDates = useMemo(() => {
+    const map = {};
+    const completedStatuses = ['CONSULTATION_COMPLETED', 'CONSULTATION_CLOSED', 'REPORT_SENT'];
+    consultations.forEach((c) => {
+      const dateStr = c.appointment?.scheduled_date;
+      if (!dateStr) return;
+      const key = dateStr.slice(0, 10);
+      const status = c.consultation_status || c.appointment?.status || '';
+      if (status.includes('CANCEL')) return;
+      const done = completedStatuses.includes(status) || completedStatuses.includes(c.appointment?.status);
+      // 'completed' wins if the same date has multiple consultations
+      if (done || map[key] !== 'completed') map[key] = done ? 'completed' : 'booked';
+    });
+    return map;
+  }, [consultations]);
+
+  const handleConsultationClick = (consultation) => {
     setSelectedConsultation(consultation);
-    setShowConsultationModal(true);
-    setActiveTab('reports');
-    await fetchConsultationDocuments(consultation.id);
   };
 
-  const fetchConsultationDocuments = async (consultationId) => {
+  const handleBookingConfirm = async ({ session, reason, description }) => {
+    setBookingLoading(true);
+    setBookingError(null);
     try {
-      setLoadingDocuments(true);
-      const [reportsResponse, prescriptionsResponse, patientUploadsResponse] = await Promise.all([
-        apiClient.get(`/api/v1/clinical/consultations/${consultationId}/reports`),
-        apiClient.get(`/api/v1/clinical/consultations/${consultationId}/prescription-documents`),
-        apiClient.get(`/api/v1/documents/consultation/${consultationId}/patient-uploads`)
-      ]);
-      setReports(reportsResponse.data);
-      setPrescriptions(prescriptionsResponse.data);
-      setPatientUploads(patientUploadsResponse.data);
+      await apiClient.post('/api/v1/clinical/consultations', {
+        reason,
+        description,
+        scheduled_date: bookingDate,
+        session,
+      });
+      setBookingDate(null);
+      setConsultationView('history');
+      toast.success('Consultation booked successfully!');
+      fetchPatientData(true);
     } catch (err) {
-      console.error('Error fetching consultation documents:', err);
-      alert('Failed to load documents');
+      const detail = err.response?.data?.detail;
+      const message = typeof detail === 'string' ? detail : 'Booking failed. Please try again.';
+      setBookingError(message);
+      toast.error(message);
     } finally {
-      setLoadingDocuments(false);
+      setBookingLoading(false);
     }
   };
 
@@ -114,7 +149,8 @@ function PatientDashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-teal-50 to-cyan-100 flex items-center justify-center">
+      <div className="min-h-screen flex items-center justify-center">
+      <PageBackground />
         <div className="text-teal-800">Loading...</div>
       </div>
     );
@@ -122,132 +158,187 @@ function PatientDashboard() {
 
   if (error) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-teal-50 to-cyan-100 flex items-center justify-center">
-        <div className="bg-white rounded-lg shadow-lg p-8 text-red-600">{error}</div>
+      <div className="min-h-screen flex items-center justify-center">
+      <PageBackground />
+        <div className="glass rounded-lg shadow-lg p-6 text-red-600">{error}</div>
       </div>
     );
   }
 
+  const profileFields = [
+    ['Full Name', patient?.full_name],
+    ['Email', patient?.email],
+    ['Phone', patient?.phone],
+    ['Date of Birth', patient?.date_of_birth ? formatDate(patient.date_of_birth) : null],
+    ['Gender', patient?.gender],
+    ['City', patient?.city],
+    ['State', patient?.state],
+  ];
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-teal-50 to-cyan-100">
-      <div className="container mx-auto px-4 py-8">
-        {/* Header */}
-        <div className="bg-white rounded-lg shadow-lg p-6 mb-6">
-          <div className="flex justify-between items-center">
-            <div>
-              <h1 className="text-3xl font-bold text-teal-800">
-                Welcome, {patient?.full_name || 'Patient'}
-              </h1>
-              <p className="text-gray-600 mt-1">Client ID: {patient?.client_id || 'N/A'}</p>
-            </div>
-            <div className="flex space-x-3">
-              <button
-                onClick={() => navigate('/patient/upload-document')}
-                className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-lg transition"
-              >
-                Upload Document
-              </button>
-              <button
-                onClick={() => setShowProfileModal(true)}
-                className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-lg transition"
-              >
-                Edit Profile
-              </button>
-              <button
-                onClick={handleLogout}
-                className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg transition"
-              >
-                Logout
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Profile Card */}
-        <div className="bg-white rounded-lg shadow-lg p-6 mb-6">
-          <h2 className="text-xl font-semibold text-teal-800 mb-4">Profile Information</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <p className="text-sm text-gray-600">Full Name</p>
-              <p className="font-medium">{patient?.full_name || 'N/A'}</p>
-            </div>
-            <div>
-              <p className="text-sm text-gray-600">Email</p>
-              <p className="font-medium">{patient?.email || 'N/A'}</p>
-            </div>
-            <div>
-              <p className="text-sm text-gray-600">Phone</p>
-              <p className="font-medium">{patient?.phone || 'N/A'}</p>
-            </div>
-            <div>
-              <p className="text-sm text-gray-600">Date of Birth</p>
-              <p className="font-medium">{formatDate(patient?.date_of_birth)}</p>
-            </div>
-            <div>
-              <p className="text-sm text-gray-600">Gender</p>
-              <p className="font-medium">{patient?.gender || 'N/A'}</p>
-            </div>
-            <div>
-              <p className="text-sm text-gray-600">Location</p>
-              <p className="font-medium">{patient?.city && patient?.state ? `${patient.city}, ${patient.state}` : 'N/A'}</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Consultations */}
-        <div className="bg-white rounded-lg shadow-lg p-6">
-          <div className="flex justify-between items-center mb-4">
-            <h2 className="text-xl font-semibold text-teal-800">Consultation History</h2>
-            <button
-              onClick={() => navigate('/patient/book-consultation')}
-              className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-lg transition font-medium"
-            >
-              + Book Consultation
-            </button>
-          </div>
-          {consultations.length === 0 ? (
-            <div className="text-center py-8">
-              <p className="text-gray-600 mb-4">No consultations yet.</p>
-              <button
-                onClick={() => navigate('/patient/book-consultation')}
-                className="bg-teal-600 hover:bg-teal-700 text-white px-6 py-3 rounded-lg transition font-medium"
-              >
-                Book Your First Consultation
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {consultations.map((consultation) => (
-                <div 
-                  key={consultation.id} 
-                  className="border rounded-lg p-4 hover:shadow-md transition cursor-pointer"
-                  onClick={() => handleConsultationClick(consultation)}
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col lg:flex-row">
+      <PageBackground />
+      <div className="flex-1 min-w-0 flex flex-col lg:min-h-0">
+        <div className="container mx-auto px-4 py-8 flex-1 min-h-0 flex flex-col">
+          {/* Header */}
+          <div className="glass rounded-lg shadow-lg p-6 mb-6 shrink-0 relative z-30">
+            <div className="flex justify-between items-center">
+              <div>
+                <h1 className="text-xl font-bold text-teal-800">
+                  Welcome, {patient?.full_name || 'Patient'}
+                </h1>
+                <p className="text-gray-600 mt-1">Client ID: {patient?.client_id || 'N/A'}</p>
+              </div>
+              <div className="relative">
+                <button
+                  onClick={() => setUserMenuOpen(prev => !prev)}
+                  className="flex items-center space-x-2 bg-teal-700 hover:bg-teal-800 text-white px-3 py-2 rounded-none transition"
+                  aria-label="Account menu"
                 >
-                  <div className="flex justify-between items-start mb-2">
-                    <div>
-                      <h3 className="font-semibold text-gray-800">{consultation.reason}</h3>
-                      <p className="text-sm text-gray-600">
-                        Booked on {formatDate(consultation.created_at)}
-                      </p>
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                  </svg>
+                  <svg className={`w-4 h-4 transition-transform ${userMenuOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
+                {userMenuOpen && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setUserMenuOpen(false)} />
+                    <div className="absolute right-0 mt-2 w-40 glass rounded-lg shadow-xl py-1 z-50">
+                      <button
+                        onClick={() => { setUserMenuOpen(false); openProfileModal(); }}
+                        className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-teal-50 transition"
+                      >
+                        Profile
+                      </button>
+                      <button
+                        onClick={() => { setUserMenuOpen(false); handleLogout(); }}
+                        className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition"
+                      >
+                        Logout
+                      </button>
                     </div>
-                    <span className={`px-3 py-1 rounded-full text-xs font-medium ${getStatusColor(consultation.consultation_status)}`}>
-                      {consultation.consultation_status.replace(/_/g, ' ')}
-                    </span>
-                  </div>
-                  {consultation.description && (
-                    <p className="text-sm text-gray-600 mt-2">{consultation.description}</p>
-                  )}
-                </div>
-              ))}
+                  </>
+                )}
+              </div>
             </div>
+          </div>
+
+          {/* Consultations */}
+          <div className="glass rounded-lg shadow-lg p-6 flex-1 min-h-0 flex flex-col">
+            <div className="flex justify-between items-center mb-4 shrink-0">
+              <h2 className="text-xl font-semibold text-teal-800">Consultations</h2>
+              <div className="flex rounded-md bg-stone-100 p-1">
+                <button
+                  onClick={() => { setConsultationView('history'); setSelectedConsultation(null); }}
+                  className={`px-4 py-1.5 text-sm font-medium rounded transition ${
+                    consultationView === 'history'
+                      ? 'bg-teal-700 text-white shadow-sm'
+                      : 'text-stone-600 hover:text-stone-800'
+                  }`}
+                >
+                  History
+                </button>
+                <button
+                  onClick={() => { setConsultationView('book'); setSelectedConsultation(null); }}
+                  className={`px-4 py-1.5 text-sm font-medium rounded transition ${
+                    consultationView === 'book'
+                      ? 'bg-teal-700 text-white shadow-sm'
+                      : 'text-stone-600 hover:text-stone-800'
+                  }`}
+                >
+                  Book Consultation
+                </button>
+              </div>
+            </div>
+
+            {consultationView === 'book' ? (
+              <div className="overflow-y-auto">
+                <p className="text-sm text-stone-600 mb-4">
+                  Select a date to book an in-clinic consultation. Sessions: Morning (9:00 AM – 12:30 PM) and Afternoon (2:00 PM – 5:30 PM).
+                </p>
+                <MonthlyCalendar onDateClick={setBookingDate} markedDates={markedDates} />
+              </div>
+            ) : consultations.length === 0 ? (
+              <div className="text-center py-8">
+                <p className="text-gray-600">No consultations yet. Use the Book Consultation tab to schedule your first visit.</p>
+              </div>
+            ) : (
+              <div className="space-y-4 overflow-y-auto">
+                {consultations.map((consultation) => (
+                  <div
+                    key={consultation.id}
+                    className={`border rounded-lg p-4 hover:shadow-md transition cursor-pointer ${
+                      selectedConsultation?.id === consultation.id ? 'border-teal-500 ring-1 ring-teal-500' : ''
+                    }`}
+                    onClick={() => handleConsultationClick(consultation)}
+                  >
+                    <div className="flex justify-between items-start mb-2">
+                      <div>
+                        <h3 className="font-semibold text-gray-800">{consultation.reason}</h3>
+                        <p className="text-sm text-gray-600">
+                          Booked on {formatDate(consultation.created_at)}
+                        </p>
+                        {consultation.appointment?.scheduled_date && (
+                          <p className="text-sm text-teal-700 font-medium mt-0.5">
+                            Appointment: {formatDate(consultation.appointment.scheduled_date)}
+                            {consultation.appointment.session && ` • ${consultation.appointment.session === 'MORNING' ? 'Morning' : 'Afternoon'} Session`}
+                          </p>
+                        )}
+                      </div>
+                      <span className={`px-3 py-1 rounded-full text-xs font-medium ${getStatusColor(consultation.consultation_status)}`}>
+                        {consultation.consultation_status.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                    {consultation.description && (
+                      <p className="text-sm text-gray-600 mt-2">{consultation.description}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Booking Modal */}
+          {bookingDate && (
+            <BookingModal
+              dateKey={bookingDate}
+              onConfirm={handleBookingConfirm}
+              onClose={() => { setBookingDate(null); setBookingError(null); }}
+              loading={bookingLoading}
+              error={bookingError}
+            />
           )}
         </div>
+      </div>
 
-        {/* Profile Modal */}
-        {showProfileModal && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-lg shadow-lg p-8 w-full max-w-md mx-4">
-              <h2 className="text-2xl font-bold text-teal-800 mb-6">Edit Profile</h2>
+      {/* Consultation details panel */}
+      {selectedConsultation && (
+        <PatientConsultationPanel
+          consultation={selectedConsultation}
+          patient={patient}
+          onClose={() => setSelectedConsultation(null)}
+        />
+      )}
+
+      {/* Profile Modal */}
+      {showProfileModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="glass rounded-lg shadow-lg p-6 w-full max-w-md mx-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center mb-6">
+              <h2 className="text-2xl font-bold text-teal-800">{profileEditing ? 'Edit Profile' : 'Profile'}</h2>
+              {!profileEditing && (
+                <button
+                  onClick={() => setProfileEditing(true)}
+                  className="text-sm bg-teal-600 hover:bg-teal-700 text-white px-3 py-1.5 rounded-none transition"
+                >
+                  Edit
+                </button>
+              )}
+            </div>
+
+            {profileEditing ? (
               <form onSubmit={handleProfileUpdate}>
                 <div className="space-y-4">
                   <div>
@@ -256,7 +347,7 @@ function PatientDashboard() {
                       type="text"
                       value={profileData.full_name || ''}
                       onChange={(e) => setProfileData({ ...profileData, full_name: e.target.value })}
-                      className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                      className="w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                       required
                     />
                   </div>
@@ -266,7 +357,7 @@ function PatientDashboard() {
                       type="email"
                       value={profileData.email || ''}
                       onChange={(e) => setProfileData({ ...profileData, email: e.target.value })}
-                      className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                      className="w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                       required
                     />
                   </div>
@@ -276,7 +367,7 @@ function PatientDashboard() {
                       type="tel"
                       value={profileData.phone || ''}
                       onChange={(e) => setProfileData({ ...profileData, phone: e.target.value })}
-                      className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                      className="w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                     />
                   </div>
                   <div>
@@ -285,7 +376,7 @@ function PatientDashboard() {
                       type="date"
                       value={profileData.date_of_birth || ''}
                       onChange={(e) => setProfileData({ ...profileData, date_of_birth: e.target.value })}
-                      className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                      className="w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                     />
                   </div>
                   <div>
@@ -293,7 +384,7 @@ function PatientDashboard() {
                     <select
                       value={profileData.gender || ''}
                       onChange={(e) => setProfileData({ ...profileData, gender: e.target.value })}
-                      className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                      className="w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                     >
                       <option value="">Select Gender</option>
                       <option value="Male">Male</option>
@@ -307,7 +398,7 @@ function PatientDashboard() {
                       type="text"
                       value={profileData.city || ''}
                       onChange={(e) => setProfileData({ ...profileData, city: e.target.value })}
-                      className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                      className="w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                     />
                   </div>
                   <div>
@@ -316,219 +407,54 @@ function PatientDashboard() {
                       type="text"
                       value={profileData.state || ''}
                       onChange={(e) => setProfileData({ ...profileData, state: e.target.value })}
-                      className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                      className="w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                     />
                   </div>
                 </div>
                 <div className="flex justify-end space-x-4 mt-6">
                   <button
                     type="button"
-                    onClick={() => setShowProfileModal(false)}
-                    className="px-4 py-2 border rounded-lg hover:bg-gray-50 transition"
+                    onClick={() => { setProfileEditing(false); setProfileData(patient || {}); }}
+                    className="text-sm border border-teal-600 text-teal-700 hover:bg-teal-50 px-3 py-1.5 rounded-none transition"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 bg-teal-600 text-white rounded-lg hover:bg-teal-700 transition"
+                    disabled={profileSaving}
+                    className="text-sm bg-teal-600 hover:bg-teal-700 text-white px-3 py-1.5 rounded-none transition disabled:opacity-50"
                   >
-                    Save Changes
+                    {profileSaving ? 'Saving...' : 'Save Changes'}
                   </button>
                 </div>
               </form>
-            </div>
-          </div>
-        )}
-
-        {/* Consultation Details Modal */}
-        {showConsultationModal && selectedConsultation && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-lg shadow-lg p-8 w-full max-w-4xl mx-4 max-h-[90vh] overflow-y-auto">
-              <div className="flex justify-between items-center mb-6">
-                <h2 className="text-2xl font-bold text-teal-800">Consultation Details</h2>
-                <button
-                  onClick={() => setShowConsultationModal(false)}
-                  className="text-gray-500 hover:text-gray-700"
-                >
-                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-
-              {/* Consultation Info */}
-              <div className="bg-gray-50 rounded-lg p-4 mb-6">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <p className="text-sm text-gray-600">Consultation ID</p>
-                    <p className="font-medium">{selectedConsultation.id}</p>
+            ) : (
+              <div>
+                <div className="space-y-3">
+                  {profileFields.map(([label, value]) => (
+                    <div key={label} className="flex justify-between border-b border-gray-100 pb-2">
+                      <span className="text-sm text-gray-500">{label}</span>
+                      <span className="text-sm font-medium text-gray-800 text-right">{value || 'N/A'}</span>
+                    </div>
+                  ))}
+                  <div className="flex justify-between border-b border-gray-100 pb-2">
+                    <span className="text-sm text-gray-500">Client ID</span>
+                    <span className="text-sm font-medium text-gray-800">{patient?.client_id || 'N/A'}</span>
                   </div>
-                  <div>
-                    <p className="text-sm text-gray-600">Status</p>
-                    <p className="font-medium">{selectedConsultation.consultation_status.replace(/_/g, ' ')}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-600">Reason</p>
-                    <p className="font-medium">{selectedConsultation.reason}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-600">Booked On</p>
-                    <p className="font-medium">{formatDate(selectedConsultation.created_at)}</p>
-                  </div>
-                  {selectedConsultation.patient && (
-                    <>
-                      <div>
-                        <p className="text-sm text-gray-600">Patient Name</p>
-                        <p className="font-medium">{selectedConsultation.patient.full_name}</p>
-                      </div>
-                      <div>
-                        <p className="text-sm text-gray-600">Client ID</p>
-                        <p className="font-medium">{selectedConsultation.patient.client_id}</p>
-                      </div>
-                    </>
-                  )}
                 </div>
-                {selectedConsultation.description && (
-                  <div className="mt-4">
-                    <p className="text-sm text-gray-600">Description</p>
-                    <p className="font-medium">{selectedConsultation.description}</p>
-                  </div>
-                )}
-              </div>
-
-              {/* Tab Navigation */}
-              <div className="flex space-x-4 mb-6 border-b">
-                <button
-                  onClick={() => setActiveTab('reports')}
-                  className={`px-4 py-2 font-medium ${
-                    activeTab === 'reports'
-                      ? 'text-teal-600 border-b-2 border-teal-600'
-                      : 'text-gray-600 hover:text-gray-800'
-                  }`}
-                >
-                  Reports
-                </button>
-                <button
-                  onClick={() => setActiveTab('prescriptions')}
-                  className={`px-4 py-2 font-medium ${
-                    activeTab === 'prescriptions'
-                      ? 'text-teal-600 border-b-2 border-teal-600'
-                      : 'text-gray-600 hover:text-gray-800'
-                  }`}
-                >
-                  Prescriptions
-                </button>
-                <button
-                  onClick={() => setActiveTab('patient-uploads')}
-                  className={`px-4 py-2 font-medium ${
-                    activeTab === 'patient-uploads'
-                      ? 'text-teal-600 border-b-2 border-teal-600'
-                      : 'text-gray-600 hover:text-gray-800'
-                  }`}
-                >
-                  Patient Uploads
-                </button>
-              </div>
-
-              {/* Tab Content */}
-              {loadingDocuments ? (
-                <div className="text-center py-8">
-                  <p className="text-gray-600">Loading documents...</p>
+                <div className="flex justify-end mt-6">
+                  <button
+                    onClick={() => setShowProfileModal(false)}
+                    className="text-sm bg-teal-600 hover:bg-teal-700 text-white px-3 py-1.5 rounded-none transition"
+                  >
+                    Close
+                  </button>
                 </div>
-              ) : (
-                <>
-                  {activeTab === 'reports' && (
-                    <div>
-                      {reports.length === 0 ? (
-                        <p className="text-gray-600 text-center py-8">No reports uploaded yet.</p>
-                      ) : (
-                        <div className="space-y-3">
-                          {reports.map((report) => (
-                            <div key={report.id} className="border rounded-lg p-4 flex justify-between items-center">
-                              <div>
-                                <p className="font-medium">{report.original_filename}</p>
-                                <p className="text-sm text-gray-600">{report.report_type}</p>
-                              </div>
-                              {report.download_url && (
-                                <a
-                                  href={report.download_url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-lg transition text-sm"
-                                >
-                                  Download
-                                </a>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {activeTab === 'prescriptions' && (
-                    <div>
-                      {prescriptions.length === 0 ? (
-                        <p className="text-gray-600 text-center py-8">No prescriptions generated yet.</p>
-                      ) : (
-                        <div className="space-y-3">
-                          {prescriptions.map((doc) => (
-                            <div key={doc.id} className="border rounded-lg p-4 flex justify-between items-center">
-                              <div>
-                                <p className="font-medium">{doc.original_filename}</p>
-                                <p className="text-sm text-gray-600">Generated on {formatDate(doc.generated_at)}</p>
-                              </div>
-                              {doc.download_url && (
-                                <a
-                                  href={doc.download_url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-lg transition text-sm"
-                                >
-                                  Download
-                                </a>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {activeTab === 'patient-uploads' && (
-                    <div>
-                      {patientUploads.length === 0 ? (
-                        <p className="text-gray-600 text-center py-8">No patient uploaded documents yet.</p>
-                      ) : (
-                        <div className="space-y-3">
-                          {patientUploads.map((upload) => (
-                            <div key={upload.id} className="border rounded-lg p-4 flex justify-between items-center">
-                              <div>
-                                <p className="font-medium">{upload.original_filename}</p>
-                                <p className="text-sm text-gray-600">{upload.document_type}</p>
-                              </div>
-                              {upload.download_url && (
-                                <a
-                                  href={upload.download_url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-lg transition text-sm"
-                                >
-                                  Download
-                                </a>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

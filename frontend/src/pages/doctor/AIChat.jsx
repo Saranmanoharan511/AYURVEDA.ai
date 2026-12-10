@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import apiClient from '../../services/api';
 
-const AIChat = ({ onClose, onMinimize }) => {
+const AIChat = ({ onClose, onMinimize, patientId = null, consultationId = null }) => {
   const { user } = useAuth();
   const [messages, setMessages] = useState([]);
   const [inputMessage, setInputMessage] = useState('');
@@ -43,8 +43,8 @@ const AIChat = ({ onClose, onMinimize }) => {
     try {
       const response = await apiClient.post('/api/v1/ai/chat', {
         message: inputMessage,
-        patient_id: selectedPatientId,
-        consultation_id: selectedConsultationId,
+        patient_id: patientId || selectedPatientId,
+        consultation_id: consultationId || selectedConsultationId,
         context: {},
         history
       });
@@ -87,17 +87,17 @@ const AIChat = ({ onClose, onMinimize }) => {
   };
 
   return (
-    <div className="flex flex-col h-full bg-white rounded-lg shadow-lg">
+    <div className="flex flex-col h-full glass rounded-lg shadow-lg">
       {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b border-gray-200 bg-gradient-to-r from-blue-600 to-blue-700 rounded-t-lg">
+      <div className="flex items-center justify-between p-4 border-b border-gray-200 bg-teal-700 rounded-t-lg">
         <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center">
+          <div className="w-10 h-10 glass rounded-full flex items-center justify-center">
             <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
             </svg>
           </div>
           <div>
-            <h2 className="text-white font-semibold text-lg">AI Assistant</h2>
+            <h2 className="text-white font-semibold text-lg">Samhita AI</h2>
             <p className="text-blue-100 text-sm">Powered by Amazon Bedrock</p>
           </div>
         </div>
@@ -255,7 +255,7 @@ const AIChat = ({ onClose, onMinimize }) => {
           <button
             type="submit"
             disabled={isLoading || !inputMessage.trim()}
-            className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors flex items-center space-x-2"
+            className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors flex items-center space-x-2"
           >
             <span>Send</span>
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

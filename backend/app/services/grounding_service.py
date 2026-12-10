@@ -93,6 +93,7 @@ RULES:
 - A claim is supported if the sources contain the information it states (exact wording is not required).
 - Formatting, headings, and the "Source:" attribution lines are not claims - ignore them.
 - General disclaimers and statements about missing information are not claims.
+- The exact phrase "I don't have enough information" and any statement that data is unavailable, missing, or not found is NEVER a claim.
 - If every factual claim is supported, reply with exactly: ALL_SUPPORTED
 - Otherwise reply with one line per unsupported claim in this format:
   UNSUPPORTED: <the claim>

@@ -49,13 +49,15 @@ def process_email_message(message_body: Dict[str, Any]) -> bool:
         # Send email based on event type
         if event_type == 'CONSULTATION_BOOKED':
             patient_name = metadata.get('patient_name', 'Patient')
-            consultation_id = metadata.get('consultation_id')
-            reason = metadata.get('reason')
+            day = metadata.get('day', 'To be scheduled')
+            session = metadata.get('session', 'To be scheduled')
+            doctor_name = metadata.get('doctor_name', 'Doctor')
             ses_service.send_consultation_booking_email(
                 to_email=recipient_email,
                 patient_name=patient_name,
-                consultation_id=consultation_id,
-                reason=reason
+                day=day,
+                session=session,
+                doctor_name=doctor_name
             )
         elif event_type == 'MEETING_SCHEDULED':
             patient_name = metadata.get('patient_name', 'Patient')

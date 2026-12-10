@@ -197,6 +197,10 @@ class ChunkingService:
             # Move start position with overlap
             # Ensure we always make forward progress, even if chunk was too small
             new_start = end - self.config.chunk_overlap
+            # Snap the overlap start forward to a word boundary so the next
+            # chunk doesn't begin mid-word (e.g. "rly morning...").
+            while new_start < end and new_start < text_length and text[new_start] not in ' \n\t':
+                new_start += 1
             if new_start <= start:
                 # If overlap would cause zero progress, advance by chunk_size
                 start = end

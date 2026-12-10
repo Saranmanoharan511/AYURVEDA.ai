@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
 
     # AI Chat / RAG Configuration
-    BEDROCK_RERANK_MODEL: str = os.getenv("BEDROCK_RERANK_MODEL", "amazon.rerank-v1:0")
+    BEDROCK_RERANK_MODEL: str = os.getenv("BEDROCK_RERANK_MODEL", "cohere.rerank-v3-5:0")
     RERANK_ENABLED: bool = os.getenv("RERANK_ENABLED", "True").lower() == "true"
     RAG_CANDIDATE_POOL_SIZE: int = int(os.getenv("RAG_CANDIDATE_POOL_SIZE", "30"))
     AI_CHAT_HISTORY_TURNS: int = int(os.getenv("AI_CHAT_HISTORY_TURNS", "10"))

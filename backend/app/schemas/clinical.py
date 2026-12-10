@@ -11,8 +11,15 @@ This module defines Pydantic schemas for clinical/business system entities:
 
 from pydantic import BaseModel, Field, validator
 from datetime import date, datetime, time
-from typing import Optional
+from typing import Literal, Optional
 from uuid import UUID
+
+# In-clinic consultation sessions
+ConsultationSession = Literal["MORNING", "AFTERNOON"]
+
+# Capacity limits per doctor per day
+SESSION_CAPACITY = 20
+DAILY_CAPACITY = 40
 
 
 # ============ Patient Schemas ============
@@ -27,6 +34,7 @@ class PatientBase(BaseModel):
     email: str = Field(..., max_length=255)
     city: Optional[str] = Field(None, max_length=100)
     state: Optional[str] = Field(None, max_length=100)
+    prakriti: Optional[str] = Field(None, max_length=50)
 
 
 class PatientCreate(PatientBase):
@@ -104,12 +112,16 @@ class ConsultationBase(BaseModel):
     doctor_id: UUID
     reason: str = Field(..., min_length=1, max_length=255)
     description: Optional[str] = None
+    intake_data: Optional[dict] = None
 
 
 class ConsultationCreate(BaseModel):
     """Schema for creating a consultation."""
     reason: str = Field(..., min_length=1, max_length=255)
     description: Optional[str] = None
+    # Optional in-clinic slot booking
+    scheduled_date: Optional[date] = None
+    session: Optional[ConsultationSession] = None
 
 
 class ConsultationUpdate(BaseModel):
@@ -140,6 +152,7 @@ class AppointmentBase(BaseModel):
     scheduled_date: Optional[date] = None
     scheduled_time: Optional[time] = None
     timezone: Optional[str] = Field(None, max_length=50)
+    session: Optional[ConsultationSession] = None
     zoom_meeting_url: Optional[str] = Field(None, max_length=500)
 
 
@@ -153,6 +166,7 @@ class AppointmentUpdate(BaseModel):
     scheduled_date: Optional[date] = None
     scheduled_time: Optional[time] = None
     timezone: Optional[str] = Field(None, max_length=50)
+    session: Optional[ConsultationSession] = None
     zoom_meeting_url: Optional[str] = Field(None, max_length=500)
     status: Optional[str] = Field(None, max_length=50)
 
@@ -219,7 +233,7 @@ class ConsultationWithDetails(ConsultationResponse):
 
 class PatientWithConsultations(PatientResponse):
     """Schema for patient with consultation history."""
-    consultations: list[ConsultationResponse] = []
+    consultations: list[ConsultationWithDetails] = []
 
 
 class DoctorWithConsultations(DoctorResponse):
@@ -229,36 +243,34 @@ class DoctorWithConsultations(DoctorResponse):
 
 # ============ Prescription Schemas ============
 
+# Aushadha Kala (medication timing) options
+AushadhaKala = Literal["ABHAKTA", "PRAGBHAKTA", "MADHYABHAKTA", "ADHOBHAKTA", "NISHI"]
+
+
 class PrescriptionBase(BaseModel):
     """Base prescription schema."""
     consultation_id: UUID
     patient_id: UUID
     doctor_id: UUID
     name: str = Field(..., min_length=1, max_length=255)
-    morning_dosage: int = Field(0, ge=0, le=3)
-    afternoon_dosage: int = Field(0, ge=0, le=3)
-    night_dosage: int = Field(0, ge=0, le=3)
-    food_timing: str = Field(..., max_length=50)
+    aushadha_kala: Optional[AushadhaKala] = None
+    anupana: Optional[str] = Field(None, max_length=100)
     notes: Optional[str] = None
 
 
 class PrescriptionCreate(BaseModel):
     """Schema for creating a prescription."""
     name: str = Field(..., min_length=1, max_length=255)
-    morning_dosage: int = Field(0, ge=0, le=3)
-    afternoon_dosage: int = Field(0, ge=0, le=3)
-    night_dosage: int = Field(0, ge=0, le=3)
-    food_timing: str = Field(..., max_length=50)
+    aushadha_kala: Optional[AushadhaKala] = None
+    anupana: Optional[str] = Field(None, max_length=100)
     notes: Optional[str] = None
 
 
 class PrescriptionUpdate(BaseModel):
     """Schema for updating a prescription."""
     name: Optional[str] = Field(None, min_length=1, max_length=255)
-    morning_dosage: Optional[int] = Field(None, ge=0, le=3)
-    afternoon_dosage: Optional[int] = Field(None, ge=0, le=3)
-    night_dosage: Optional[int] = Field(None, ge=0, le=3)
-    food_timing: Optional[str] = Field(None, max_length=50)
+    aushadha_kala: Optional[AushadhaKala] = None
+    anupana: Optional[str] = Field(None, max_length=100)
     notes: Optional[str] = None
 
 

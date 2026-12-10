@@ -1,0 +1,12 @@
+# Sample test data for QA runs - override via .env.qa where needed
+{
+  "known_patient": {
+    "client_id": "AYU-000001",
+    "expected_name_fragment": "Saran"
+  },
+  "chat_questions": {
+    "patient_count": "How many patients do I have?",
+    "scheduled": "How many patients are scheduled for consultation?",
+    "patient_followup": "What prescriptions were given for him?"
+  }
+}

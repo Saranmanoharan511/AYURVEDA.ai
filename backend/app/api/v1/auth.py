@@ -9,6 +9,9 @@ Cognito resources. The actual Cognito User Pool must be created manually.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status, Request
+import logging
+
+logger = logging.getLogger(__name__)
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from app.db.session import get_db
@@ -106,28 +109,17 @@ async def login_user(
             email=login_data.email,
             password=login_data.password
         )
-        
-        # Get user details from Cognito
-        user_details = cognito_service.get_user(tokens['access_token'])
-        
-        # Extract cognito_sub and user attributes
-        cognito_sub = None
-        email = None
-        given_name = None
-        family_name = None
-        role = "patient"
-        
-        for attr in user_details.get('UserAttributes', []):
-            if attr['Name'] == 'sub':
-                cognito_sub = attr['Value']
-            elif attr['Name'] == 'email':
-                email = attr['Value']
-            elif attr['Name'] == 'given_name':
-                given_name = attr['Value']
-            elif attr['Name'] == 'family_name':
-                family_name = attr['Value']
-            elif attr['Name'] == 'custom:role':
-                role = attr['Value']
+
+        # Extract user attributes from the ID token claims - avoids a second
+        # Cognito GetUser roundtrip. The token was just issued by Cognito over
+        # TLS, and verify_jwt_token still validates signature/issuer/audience.
+        id_claims = cognito_service.verify_jwt_token(tokens['id_token'])
+
+        cognito_sub = id_claims.get('sub')
+        email = id_claims.get('email')
+        given_name = id_claims.get('given_name')
+        family_name = id_claims.get('family_name')
+        role = id_claims.get('custom:role', 'patient')
         
         # Check if user exists in database by cognito_sub
         db_user = db.query(User).filter(User.cognito_sub == cognito_sub).first()
@@ -242,10 +234,15 @@ async def logout_user(
     try:
         # Extract access token from Authorization header
         access_token = credentials.credentials
-        
-        # Call Cognito global sign-out to invalidate the token
-        cognito_service.logout(access_token)
-        
+
+        # Invalidate the token in Cognito - best effort only. If the token is
+        # already expired/invalid Cognito raises, but logout should still
+        # succeed since the client discards tokens regardless.
+        try:
+            cognito_service.logout(access_token)
+        except Exception as e:
+            logger.warning(f"Cognito global sign-out failed (token may already be invalid): {e}")
+
         return MessageResponse(
             message="Logged out successfully"
         )

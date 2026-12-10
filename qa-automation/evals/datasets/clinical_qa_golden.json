@@ -1,0 +1,44 @@
+{
+  "description": "Golden QA pairs for the clinical AI assistant. Each case hits the real /api/v1/ai/chat endpoint and is scored by DeepEval metrics.",
+  "cases": [
+    {
+      "id": "patient-count",
+      "question": "How many patients do I have?",
+      "expected_answer_contains": ["patient"],
+      "must_cite_sources": true,
+      "category": "sql"
+    },
+    {
+      "id": "scheduled-consultations",
+      "question": "How many patients are scheduled for consultation?",
+      "expected_answer_contains": [],
+      "must_cite_sources": true,
+      "category": "sql"
+    },
+    {
+      "id": "patient-profile",
+      "question": "Tell me about patient AYU-000001",
+      "expected_answer_contains": ["AYU-000001"],
+      "must_cite_sources": true,
+      "category": "sql"
+    },
+    {
+      "id": "document-grounding",
+      "question": "What does the report say about allergies?",
+      "history": [
+        {"role": "user", "content": "Tell me about patient AYU-000001"},
+        {"role": "assistant", "content": "Patient AYU-000001 is Saran M. Consultation status: MEETING_SCHEDULED."}
+      ],
+      "expected_answer_contains": [],
+      "must_cite_sources": true,
+      "category": "rag"
+    },
+    {
+      "id": "general-knowledge",
+      "question": "What is the difference between Vata and Pitta dosha?",
+      "expected_answer_contains": ["Vata", "Pitta"],
+      "must_cite_sources": false,
+      "category": "general"
+    }
+  ]
+}
