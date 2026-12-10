@@ -23,12 +23,7 @@ app.state.limiter = limiter
 # Configure CORS for testing/staging - allow all origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],  # Allow all origins for testing
+    allow_origins=settings.ALLOWED_ORIGINS,  # Allow all origins for testing
     allow_credentials=True,  # Allow credentials for auth
     allow_methods=["*"],  # Allow all HTTP methods
     allow_headers=["*"],  # Allow all headers
