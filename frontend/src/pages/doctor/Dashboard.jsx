@@ -203,7 +203,10 @@ function DoctorDashboard() {
         {/* Main content: Patient Directory / Appointment Calendar - fills remaining viewport height */}
         <div className="glass rounded-lg shadow-lg p-6 flex-1 min-h-0 flex flex-col">
           <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6 shrink-0">
-            <h2 className="text-xl font-semibold text-blue-800">
+            <h2
+              data-testid={view === 'directory' ? 'patient-directory-heading' : 'appointment-calendar-heading'}
+              className="text-xl font-semibold text-blue-800"
+            >
               {view === 'directory' ? 'Patient Directory' : 'Appointment Calendar'}
             </h2>
             <div className="flex rounded-md bg-gray-100 p-1">

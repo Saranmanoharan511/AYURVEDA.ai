@@ -19,24 +19,18 @@ class TestRBAC:
     
     @pytest.fixture
     def mock_user_patient(self):
-        """Mock patient user object."""
-        user = Mock()
-        user.role = "patient"
-        return user
+        """Patient user dict."""
+        return {"role": "patient"}
     
     @pytest.fixture
     def mock_user_doctor(self):
-        """Mock doctor user object."""
-        user = Mock()
-        user.role = "doctor"
-        return user
+        """Doctor user dict."""
+        return {"role": "doctor"}
     
     @pytest.fixture
     def mock_user_admin(self):
-        """Mock admin user object."""
-        user = Mock()
-        user.role = "admin"
-        return user
+        """Admin user dict."""
+        return {"role": "admin"}
     
     def test_check_role_patient(self, mock_user_patient):
         """Test patient role check."""
@@ -86,10 +80,8 @@ class TestRBAC:
     
     def test_check_role_case_insensitive(self):
         """Test that role checks are case-insensitive."""
-        user = Mock()
-        user.role = "PATIENT"
-        assert check_role(user, "patient") is True
-        assert check_role(user, "PATIENT") is True
+        assert check_role({"role": "PATIENT"}, "patient") is True
+        assert check_role({"role": "patient"}, "patient") is True
 
 
 class TestAuthorizationHelpers:
@@ -97,18 +89,13 @@ class TestAuthorizationHelpers:
     
     @pytest.fixture
     def mock_user_patient(self):
-        """Mock patient user object."""
-        user = Mock()
-        user.id = "user-123"
-        user.role = "patient"
-        return user
+        """Patient user dict."""
+        return {"user_id": "user-123", "role": "patient"}
     
     @pytest.fixture
     def mock_user_admin(self):
-        """Mock admin user object."""
-        user = Mock()
-        user.role = "admin"
-        return user
+        """Admin user dict."""
+        return {"role": "admin"}
     
     def test_patient_ownership_same_user(self, mock_user_patient):
         """Test patient ownership check for same user."""

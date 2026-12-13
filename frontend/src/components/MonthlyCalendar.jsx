@@ -90,6 +90,8 @@ export default function MonthlyCalendar({ counts = {}, markedDates = {}, onDateC
             <button
               key={key}
               type="button"
+              data-testid="calendar-day"
+              data-date={key}
               disabled={isPast}
               onClick={() => onDateClick?.(key)}
               className={`relative h-14 rounded-md text-sm transition border                ${isPast

@@ -18,6 +18,8 @@ from app.schemas.ai import (
     SQLToolRequest, RAGToolRequest, IntentRouterRequest
 )
 
+pytestmark = pytest.mark.qa
+
 
 class TestSQLTool:
     """Tests for SQL Tool service."""
@@ -232,8 +234,9 @@ class TestBedrockService:
     
     @pytest.fixture
     def bedrock_service(self):
-        """Bedrock Service instance."""
-        return BedrockService()
+        """Bedrock Service instance without AWS credentials."""
+        with patch("app.services.bedrock_service.boto3.client", side_effect=Exception("no credentials")):
+            return BedrockService()
     
     def test_bedrock_service_initialization(self, bedrock_service):
         """Test Bedrock service initialization."""

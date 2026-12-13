@@ -87,15 +87,25 @@ class TestPresignedUploadURLSecurity:
         # URL should contain bucket name
         assert "s3.amazonaws.com" in url or "s3." in url
     
-    def test_upload_url_includes_object_key(self, s3_service):
-        """Test that upload URL includes object key."""
-        url = s3_service.generate_presigned_upload_url(
-            object_key="documents/test.pdf",
-            content_type="application/pdf"
-        )
-        
-        # URL should contain object key
-        assert "test.pdf" in url
+    def test_upload_url_includes_object_key(self):
+        """Test that upload URL generation uses the object key."""
+        with patch('app.services.s3_service.boto3.client') as mock_boto_client:
+            mock_client = Mock()
+            mock_boto_client.return_value = mock_client
+            mock_client.generate_presigned_url.return_value = "https://test-bucket.s3.amazonaws.com/documents/test.pdf?signature=xyz"
+            service = S3Service()
+            service.bucket_name = "test-bucket"
+
+            url = service.generate_presigned_upload_url(
+                object_key="documents/test.pdf",
+                content_type="application/pdf"
+            )
+
+            mock_client.generate_presigned_url.assert_called_once()
+            _, kwargs = mock_client.generate_presigned_url.call_args
+            assert kwargs["Params"]["Key"] == "documents/test.pdf"
+            assert kwargs["Params"]["Bucket"] == "test-bucket"
+            assert "test.pdf" in url
 
 
 class TestPresignedDownloadURLSecurity:

@@ -184,7 +184,7 @@ function PatientDashboard() {
           <div className="glass rounded-lg shadow-lg p-6 mb-6 shrink-0 relative z-30">
             <div className="flex justify-between items-center">
               <div>
-                <h1 className="text-xl font-bold text-teal-800">
+                <h1 data-testid="patient-welcome" className="text-xl font-bold text-teal-800">
                   Welcome, {patient?.full_name || 'Patient'}
                 </h1>
                 <p className="text-gray-600 mt-1">Client ID: {patient?.client_id || 'N/A'}</p>
@@ -228,9 +228,10 @@ function PatientDashboard() {
           {/* Consultations */}
           <div className="glass rounded-lg shadow-lg p-6 flex-1 min-h-0 flex flex-col">
             <div className="flex justify-between items-center mb-4 shrink-0">
-              <h2 className="text-xl font-semibold text-teal-800">Consultations</h2>
+              <h2 data-testid="consultations-heading" className="text-xl font-semibold text-teal-800">Consultations</h2>
               <div className="flex rounded-md bg-stone-100 p-1">
                 <button
+                  data-testid="consultation-tab-history"
                   onClick={() => { setConsultationView('history'); setSelectedConsultation(null); }}
                   className={`px-4 py-1.5 text-sm font-medium rounded transition ${
                     consultationView === 'history'
@@ -241,6 +242,7 @@ function PatientDashboard() {
                   History
                 </button>
                 <button
+                  data-testid="consultation-tab-book"
                   onClick={() => { setConsultationView('book'); setSelectedConsultation(null); }}
                   className={`px-4 py-1.5 text-sm font-medium rounded transition ${
                     consultationView === 'book'
@@ -269,6 +271,8 @@ function PatientDashboard() {
                 {consultations.map((consultation) => (
                   <div
                     key={consultation.id}
+                    data-testid="consultation-card"
+                    data-reason={consultation.reason}
                     className={`border rounded-lg p-4 hover:shadow-md transition cursor-pointer ${
                       selectedConsultation?.id === consultation.id ? 'border-teal-500 ring-1 ring-teal-500' : ''
                     }`}

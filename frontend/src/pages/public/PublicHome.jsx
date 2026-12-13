@@ -175,6 +175,7 @@ function PublicHome() {
               <button
                 key={key}
                 type="button"
+                data-testid={`login-role-${key}`}
                 onClick={() => handleRoleChange(key)}
                 className={`flex-1 py-2 text-sm font-medium rounded transition ${
                   role === key
@@ -191,7 +192,7 @@ function PublicHome() {
             <div className={`inline-flex items-center justify-center w-14 h-14 ${accent.chip} rounded-full mb-3`}>
               {config.icon}
             </div>
-            <h2 className={`text-xl font-bold ${accent.title}`}>{config.title}</h2>
+            <h2 data-testid="login-title" className={`text-xl font-bold ${accent.title}`}>{config.title}</h2>
             <p className="text-stone-600 mt-1 text-sm">{config.subtitle}</p>
           </div>
 
@@ -214,6 +215,7 @@ function PublicHome() {
                 type="email"
                 id="email"
                 name="email"
+                data-testid="login-email"
                 value={formData.email}
                 onChange={handleChange}
                 className={`w-full px-3 py-2.5 border rounded-md text-sm focus:outline-none focus:ring-2 ${accent.ring} ${
@@ -232,6 +234,7 @@ function PublicHome() {
                 type="password"
                 id="password"
                 name="password"
+                data-testid="login-password"
                 value={formData.password}
                 onChange={handleChange}
                 className={`w-full px-3 py-2.5 border rounded-md text-sm focus:outline-none focus:ring-2 ${accent.ring} ${
@@ -260,6 +263,7 @@ function PublicHome() {
 
             <button
               type="submit"
+              data-testid="login-submit"
               disabled={loading}
               className={`w-full ${accent.button} text-white py-2.5 px-4 rounded-md text-sm font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors`}
             >

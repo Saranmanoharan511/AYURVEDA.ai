@@ -405,67 +405,62 @@ async def create_consultation(
             detail="No active doctors available"
         )
 
-    # In-clinic slot booking: date + session must be provided together
-    has_slot = consultation_data.scheduled_date is not None or consultation_data.session is not None
-    if has_slot and (consultation_data.scheduled_date is None or consultation_data.session is None):
+    # Slot booking only: scheduled_date and session are required together
+    if consultation_data.scheduled_date is None or consultation_data.session is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Both scheduled_date and session are required for slot booking"
         )
 
-    appointment_status = "APPOINTMENT_BOOKED"
-    appointment_kwargs = {}
-    if has_slot:
-        if consultation_data.scheduled_date < date_type.today():
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Cannot book a consultation for a past date"
-            )
-
-        # Capacity checks: max SESSION_CAPACITY per session, DAILY_CAPACITY per day
-        active_statuses = (
-            "WAITING_FOR_CONSULTATION",
-            "APPOINTMENT_BOOKED",
-            "WAITING_FOR_MEETING_SCHEDULE",
-            "MEETING_SCHEDULED",
+    if consultation_data.scheduled_date < date_type.today():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot book a consultation for a past date"
         )
-        # Appointments for the day joined with their patient_id (single query)
-        day_rows = (
-            db.query(Appointment, Consultation.patient_id)
-            .join(Consultation, Appointment.consultation_id == Consultation.id)
-            .filter(
-                Consultation.doctor_id == doctor.id,
-                Appointment.scheduled_date == consultation_data.scheduled_date,
-                Appointment.status.in_(active_statuses),
-            )
-            .all()
+
+    # Capacity checks: max SESSION_CAPACITY per session, DAILY_CAPACITY per day
+    active_statuses = (
+        "WAITING_FOR_CONSULTATION",
+        "APPOINTMENT_BOOKED",
+        "WAITING_FOR_MEETING_SCHEDULE",
+        "MEETING_SCHEDULED",
+    )
+    # Appointments for the day joined with their patient_id (single query)
+    day_rows = (
+        db.query(Appointment, Consultation.patient_id)
+        .join(Consultation, Appointment.consultation_id == Consultation.id)
+        .filter(
+            Consultation.doctor_id == doctor.id,
+            Appointment.scheduled_date == consultation_data.scheduled_date,
+            Appointment.status.in_(active_statuses),
         )
-        if len(day_rows) >= DAILY_CAPACITY:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"This date is fully booked ({DAILY_CAPACITY} patients per day)"
-            )
-        session_rows = [row for row in day_rows if row[0].session == consultation_data.session]
-        if len(session_rows) >= SESSION_CAPACITY:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"The {consultation_data.session.lower()} session is fully booked ({SESSION_CAPACITY} patients per session)"
-            )
+        .all()
+    )
+    if len(day_rows) >= DAILY_CAPACITY:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"This date is fully booked ({DAILY_CAPACITY} patients per day)"
+        )
+    session_rows = [row for row in day_rows if row[0].session == consultation_data.session]
+    if len(session_rows) >= SESSION_CAPACITY:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"The {consultation_data.session.lower()} session is fully booked ({SESSION_CAPACITY} patients per session)"
+        )
 
-        # Prevent the same patient double-booking the same slot
-        if any(row[1] == patient.id for row in session_rows):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="You already have a consultation booked for this session"
-            )
+    # Prevent the same patient double-booking the same slot
+    if any(row[1] == patient.id for row in session_rows):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You already have a consultation booked for this session"
+        )
 
-        appointment_status = "WAITING_FOR_CONSULTATION"
-        appointment_kwargs = {
-            "scheduled_date": consultation_data.scheduled_date,
-            "session": consultation_data.session,
-        }
-
-    consultation_status = appointment_status if has_slot else "APPOINTMENT_BOOKED"
+    appointment_status = "WAITING_FOR_CONSULTATION"
+    appointment_kwargs = {
+        "scheduled_date": consultation_data.scheduled_date,
+        "session": consultation_data.session,
+    }
+    consultation_status = appointment_status
     consultation = Consultation(
         patient_id=patient.id,
         doctor_id=doctor.id,

@@ -24,6 +24,8 @@ from app.services.guardrails_service import GuardrailsService
 from app.services.ai_orchestrator import AIOrchestrator
 from app.services.intent_router import IntentRouter
 
+pytestmark = pytest.mark.qa
+
 
 class TestPromptInjectionDetection:
     """Test prompt injection detection."""

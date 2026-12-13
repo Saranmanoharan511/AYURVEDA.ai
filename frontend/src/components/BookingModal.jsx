@@ -41,9 +41,9 @@ export default function BookingModal({ dateKey, onConfirm, onClose, loading = fa
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="glass rounded-lg shadow-xl w-full max-w-md">
+      <div data-testid="booking-modal" className="glass rounded-lg shadow-xl w-full max-w-md">
         <div className="flex justify-between items-center p-5 border-b border-stone-200">
-          <h2 className="text-lg font-semibold text-teal-800">Book Consultation</h2>
+          <h2 data-testid="booking-modal-title" className="text-lg font-semibold text-teal-800">Book Consultation</h2>
           <button onClick={onClose} className="text-stone-400 hover:text-stone-600">
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -64,6 +64,8 @@ export default function BookingModal({ dateKey, onConfirm, onClose, loading = fa
                 <button
                   key={s.value}
                   type="button"
+                  data-testid={`booking-session-${s.value.toLowerCase()}`}
+                  data-session={s.value}
                   onClick={() => setSession(s.value)}
                   className={`p-3 rounded-md border text-left transition ${
                     session === s.value
@@ -85,6 +87,7 @@ export default function BookingModal({ dateKey, onConfirm, onClose, loading = fa
             </label>
             <input
               type="text"
+              data-testid="booking-reason-input"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               className="w-full px-3 py-2 border border-stone-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
@@ -96,6 +99,7 @@ export default function BookingModal({ dateKey, onConfirm, onClose, loading = fa
           <div>
             <label className="block text-sm font-medium text-stone-700 mb-1">Description</label>
             <textarea
+              data-testid="booking-description-input"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={3}
@@ -118,6 +122,7 @@ export default function BookingModal({ dateKey, onConfirm, onClose, loading = fa
             </button>
             <button
               type="button"
+              data-testid="booking-confirm-button"
               onClick={handleConfirm}
               disabled={loading}
               className="flex-1 px-4 py-2 bg-teal-700 text-white rounded-md text-sm font-medium hover:bg-teal-800 transition disabled:opacity-50"

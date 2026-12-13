@@ -77,7 +77,9 @@ class TestPatientModels:
             phone="1234567890",
             email="patient@test.com",
             city="Test City",
-            state="Test State"
+            state="Test State",
+            user_id=uuid4(),
+            cognito_sub="test-sub"
         )
         assert schema.full_name == "Test Patient"
         assert schema.email == "patient@test.com"
@@ -126,7 +128,9 @@ class TestDoctorModels:
         schema = DoctorCreate(
             name="Dr. Test",
             qualifications="MBBS, MD",
-            specialization="Ayurveda"
+            specialization="Ayurveda",
+            user_id=uuid4(),
+            cognito_sub="doctor-sub"
         )
         assert schema.name == "Dr. Test"
         assert schema.qualifications == "MBBS, MD"
@@ -176,10 +180,14 @@ class TestConsultationModels:
         """Test ConsultationCreate schema validation."""
         schema = ConsultationCreate(
             reason="Skin allergy",
-            description="Patient has skin rash"
+            description="Patient has skin rash",
+            scheduled_date="2026-08-15",
+            session="MORNING"
         )
         assert schema.reason == "Skin allergy"
         assert schema.description == "Patient has skin rash"
+        assert str(schema.scheduled_date) == "2026-08-15"
+        assert schema.session == "MORNING"
 
 
 class TestAppointmentModels:
@@ -202,12 +210,13 @@ class TestAppointmentModels:
     def test_appointment_create_schema(self):
         """Test AppointmentCreate schema validation."""
         schema = AppointmentCreate(
+            consultation_id=uuid4(),
             scheduled_date="2026-08-15",
             scheduled_time="14:00",
             timezone="Asia/Kolkata",
             zoom_meeting_url="https://zoom.us/j/123456789"
         )
-        assert schema.scheduled_date == "2026-08-15"
+        assert str(schema.scheduled_date) == "2026-08-15"
         assert schema.zoom_meeting_url == "https://zoom.us/j/123456789"
 
 
@@ -233,6 +242,8 @@ class TestConsultationNoteModels:
     def test_consultation_note_create_schema(self):
         """Test ConsultationNoteCreate schema validation."""
         schema = ConsultationNoteCreate(
+            consultation_id=uuid4(),
+            doctor_id=uuid4(),
             diagnosis="Skin allergy",
             ayurvedic_assessment="Vata imbalance",
             medicines="Ashwagandha",
@@ -252,7 +263,7 @@ class TestClinicalBusinessLogic:
         # This tests the pattern without actual database
         client_id = "AYU-000001"
         assert client_id.startswith("AYU-")
-        assert len(client_id) == 9
+        assert len(client_id) == 10
     
     def test_appointment_status_validation(self):
         """Test appointment status validation."""
@@ -303,7 +314,9 @@ class TestClinicalValidation:
             full_name="Test",
             date_of_birth="1990-01-01",
             gender="female",
-            email="valid@email.com"
+            email="valid@email.com",
+            user_id=uuid4(),
+            cognito_sub="test-sub"
         )
         assert valid_schema.email == "valid@email.com"
     
@@ -316,7 +329,10 @@ class TestClinicalValidation:
             full_name="Test",
             date_of_birth="1990-01-01",
             gender="female",
-            phone="1234567890"
+            phone="1234567890",
+            email="patient@test.com",
+            user_id=uuid4(),
+            cognito_sub="test-sub"
         )
         assert valid_schema.phone == "1234567890"
     
@@ -326,6 +342,7 @@ class TestClinicalValidation:
         
         # Valid Zoom URL
         valid_schema = AppointmentCreate(
+            consultation_id=uuid4(),
             scheduled_date="2026-08-15",
             scheduled_time="14:00",
             timezone="Asia/Kolkata",

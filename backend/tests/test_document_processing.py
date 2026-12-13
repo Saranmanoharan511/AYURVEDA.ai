@@ -17,6 +17,8 @@ from app.services.chunking_service import ChunkingService
 from app.services.rag_service import RAGService
 from app.schemas.document_processing import ChunkingConfig
 
+pytestmark = pytest.mark.qa
+
 
 class TestChunkingService:
     """Tests for document chunking service."""
