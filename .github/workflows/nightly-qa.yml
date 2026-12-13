@@ -1,0 +1,80 @@
+name: Nightly QA Full Suite
+
+on:
+  schedule:
+    - cron: "30 18 * * *"
+  workflow_dispatch:
+
+jobs:
+  nightly-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: qa
+    env:
+      QA_API_BASE_URL: ${{ secrets.QA_API_BASE_URL }}
+      QA_FRONTEND_URL: ${{ secrets.QA_FRONTEND_URL }}
+      QA_DATABASE_URL: ${{ secrets.QA_DATABASE_URL }}
+      QA_USER_PASSWORD: ${{ secrets.QA_USER_PASSWORD }}
+      QA_REQUEST_TIMEOUT: "30"
+      QA_HEADLESS: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install backend dependencies
+        run: python -m pip install -r backend/requirements.txt
+
+      - name: Install QA dependencies
+        run: python -m pip install -r qa-automation/requirements.txt
+
+      - name: Run backend QA-marked tests
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://user:pass@localhost:5432/test
+          SECRET_KEY: ci-test-secret-key
+          AWS_REGION: us-east-1
+          S3_BUCKET_NAME: test-bucket
+          COGNITO_USER_POOL_ID: test-pool-id
+          COGNITO_CLIENT_ID: test-client-id
+          COGNITO_REGION: us-east-1
+          BEDROCK_MODEL_ID: us.amazon.nova-micro-v1:0
+          SES_FROM_EMAIL: test@example.com
+          EMBEDDING_PROVIDER: bedrock
+        run: pytest -m qa -q
+
+      - name: Wait for QA backend health
+        run: |
+          API_URL="${QA_API_BASE_URL%/}"
+          for i in $(seq 1 60); do
+            if curl -fsS "${API_URL}/api/v1/health" > /dev/null; then
+              echo "QA backend is healthy"
+              exit 0
+            fi
+            echo "waiting for QA backend... ($i)"
+            sleep 10
+          done
+          echo "QA backend health check timed out"
+          exit 1
+
+      - name: Wait for QA frontend
+        run: |
+          FRONTEND_URL="${QA_FRONTEND_URL%/}"
+          for i in $(seq 1 36); do
+            if curl -fsS "${FRONTEND_URL}" > /dev/null; then
+              echo "QA frontend is reachable"
+              exit 0
+            fi
+            echo "waiting for QA frontend... ($i)"
+            sleep 10
+          done
+          echo "QA frontend check timed out"
+          exit 1
+
+      - name: Run full QA automation suite
+        working-directory: qa-automation
+        run: pytest -q

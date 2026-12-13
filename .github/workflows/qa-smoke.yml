@@ -1,0 +1,64 @@
+name: QA Smoke
+
+on:
+  push:
+    branches: [qa]
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: qa
+    env:
+      QA_API_BASE_URL: ${{ secrets.QA_API_BASE_URL }}
+      QA_FRONTEND_URL: ${{ secrets.QA_FRONTEND_URL }}
+      QA_DATABASE_URL: ${{ secrets.QA_DATABASE_URL }}
+      QA_USER_PASSWORD: ${{ secrets.QA_USER_PASSWORD }}
+      QA_REQUEST_TIMEOUT: "30"
+      QA_HEADLESS: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: qa-automation/requirements.txt
+
+      - name: Install QA dependencies
+        run: python -m pip install -r qa-automation/requirements.txt
+
+      - name: Wait for QA backend health
+        run: |
+          API_URL="${QA_API_BASE_URL%/}"
+          for i in $(seq 1 60); do
+            if curl -fsS "${API_URL}/api/v1/health" > /dev/null; then
+              echo "QA backend is healthy"
+              exit 0
+            fi
+            echo "waiting for QA backend... ($i)"
+            sleep 10
+          done
+          echo "QA backend health check timed out"
+          exit 1
+
+      - name: Wait for QA frontend
+        run: |
+          FRONTEND_URL="${QA_FRONTEND_URL%/}"
+          for i in $(seq 1 36); do
+            if curl -fsS "${FRONTEND_URL}" > /dev/null; then
+              echo "QA frontend is reachable"
+              exit 0
+            fi
+            echo "waiting for QA frontend... ($i)"
+            sleep 10
+          done
+          echo "QA frontend check timed out"
+          exit 1
+
+      - name: Run smoke tests
+        working-directory: qa-automation
+        run: pytest -m smoke -q
