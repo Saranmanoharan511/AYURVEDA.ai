@@ -62,3 +62,39 @@ jobs:
       - name: Run smoke tests
         working-directory: qa-automation
         run: pytest -m smoke -q
+
+      - name: Upload Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-smoke-allure-results
+          path: qa-automation/reports/allure-results
+          if-no-files-found: ignore
+
+      - name: Set up Java for Allure report
+        if: always()
+        continue-on-error: true
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Allure CLI
+        if: always()
+        continue-on-error: true
+        run: npm install -g allure-commandline
+
+      - name: Generate Allure report
+        if: always()
+        continue-on-error: true
+        working-directory: qa-automation
+        run: allure generate reports/allure-results -o reports/allure-report --clean
+
+      - name: Upload Allure report
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-smoke-allure-report
+          path: qa-automation/reports/allure-report
+          if-no-files-found: ignore

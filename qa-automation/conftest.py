@@ -1,4 +1,5 @@
 import pytest
+import allure
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 
@@ -50,7 +51,7 @@ def frontend_url():
 
 
 @pytest.fixture
-def driver():
+def driver(request):
     options = Options()
     if settings.headless:
         options.add_argument("--headless=new")
@@ -60,4 +61,11 @@ def driver():
     options.add_argument("--disable-dev-shm-usage")
     driver = webdriver.Chrome(options=options)
     yield driver
+    rep_call = getattr(request.node, "rep_call", None)
+    if rep_call is not None and getattr(rep_call, "failed", False):
+        allure.attach(
+            driver.get_screenshot_as_png(),
+            name="failure.png",
+            attachment_type=allure.attachment_type.PNG,
+        )
     driver.quit()
