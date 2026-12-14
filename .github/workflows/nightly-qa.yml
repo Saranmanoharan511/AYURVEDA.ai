@@ -18,8 +18,10 @@ jobs:
       QA_REQUEST_TIMEOUT: "30"
       QA_HEADLESS: "true"
     steps:
-      - name: Checkout
+      - name: Checkout QA branch
         uses: actions/checkout@v4
+        with:
+          ref: qa
 
       - name: Set up Python
         uses: actions/setup-python@v5
