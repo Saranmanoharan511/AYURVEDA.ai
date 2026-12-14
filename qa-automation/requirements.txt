@@ -4,3 +4,5 @@ requests>=2.31
 python-dotenv>=1.0
 selenium>=4.20
 allure-pytest>=2.13
+sqlalchemy==2.0.44
+psycopg2-binary==2.9.13
