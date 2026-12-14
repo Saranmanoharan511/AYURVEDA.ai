@@ -35,6 +35,22 @@ def patient_api_client(patient_auth):
     return client
 
 
+@pytest.fixture(scope="session")
+def doctor_auth():
+    client = APIClient()
+    credentials = credentials_for_role("doctor")
+    response = login(client, credentials["email"], credentials["password"], expected_role="doctor")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+@pytest.fixture(scope="session")
+def doctor_api_client(doctor_auth):
+    client = APIClient()
+    client.set_token(doctor_auth["access_token"])
+    return client
+
+
 @pytest.fixture
 def db_session():
     SessionLocal = get_session_factory()
