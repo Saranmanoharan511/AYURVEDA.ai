@@ -19,3 +19,16 @@ class PatientDashboardPage(BasePage):
     def consultation_reason_visible(self, reason: str) -> str:
         element = self.find_visible(By.CSS_SELECTOR, f"[data-testid='consultation-card'][data-reason='{reason}']")
         return element.text
+
+    def open_consultation_by_reason(self, reason: str):
+        self.click(By.CSS_SELECTOR, f"[data-testid='consultation-card'][data-reason='{reason}']")
+
+    def consultation_status_visible(self, reason: str, status: str) -> str:
+        element = self.find_visible(
+            By.XPATH,
+            f"//div[@data-testid='consultation-card' and @data-reason='{reason}']//span[contains(text(), '{status}')]",
+        )
+        return element.text
+
+    def panel_text_visible(self, text: str):
+        return self.find_visible(By.XPATH, f"//*[contains(text(), '{text}')]")
