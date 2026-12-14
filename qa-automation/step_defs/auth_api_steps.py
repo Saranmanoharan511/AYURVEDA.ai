@@ -51,3 +51,22 @@ def call_authenticated_endpoint(api_client, scenario_state, endpoint):
     assert token, "No access token available for authenticated request"
     api_client.set_token(token)
     scenario_state["response"] = api_client.get(endpoint)
+
+
+@given(parsers.parse("a {role} user with invalid credentials"))
+def set_invalid_role_credentials(scenario_state, role):
+    credentials = credentials_for_role(role)
+    credentials["password"] = "invalid-password"
+    scenario_state["credentials"] = credentials
+
+
+@when("the user attempts to login")
+def attempt_login(api_client, scenario_state):
+    credentials = scenario_state["credentials"]
+    scenario_state["response"] = login(api_client, credentials["email"], credentials["password"])
+
+
+@when(parsers.parse("the user calls the {endpoint} endpoint without a token"))
+def call_endpoint_without_token(api_client, scenario_state, endpoint):
+    api_client.clear_token()
+    scenario_state["response"] = api_client.get(endpoint)
