@@ -1,0 +1,4 @@
+# Eval-only dependencies. Install with:
+#   pip install -r backend/evals/requirements-eval.txt
+# Not required for the app or the normal backend test suite.
+deepeval==4.0.7
