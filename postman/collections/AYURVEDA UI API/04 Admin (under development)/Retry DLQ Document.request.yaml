@@ -1,7 +1,0 @@
-$kind: http-request
-description: Retries a failed report document. Run List DLQ Documents first; only works if a failed document exists.
-url: "{{base_url}}/api/v1/admin/dlq/documents/{{admin_document_id}}/retry"
-method: POST
-headers:
-  Authorization: Bearer {{admin_token}}
-order: 10000
