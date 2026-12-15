@@ -1,0 +1,84 @@
+name: AYURVEDA QA
+values:
+  - key: base_url
+    value: 'https://your-qa-backend.up.railway.app'
+  - key: patient_email
+    value: patient@example.com
+  - key: patient_password
+    value: CHANGE_ME
+  - key: doctor_email
+    value: doctor@example.com
+  - key: doctor_password
+    value: CHANGE_ME
+  - key: admin_email
+    value: admin@example.com
+  - key: admin_password
+    value: CHANGE_ME
+  - key: new_patient_email
+    value: qa.patient+1@example.com
+  - key: new_patient_password
+    value: CHANGE_ME
+  - key: new_patient_given_name
+    value: QA
+  - key: new_patient_family_name
+    value: Patient
+  - key: patient_token
+    value: ''
+  - key: doctor_token
+    value: ''
+  - key: admin_token
+    value: ''
+  - key: patient_refresh_token
+    value: ''
+  - key: patient_id
+    value: ''
+  - key: client_id
+    value: ''
+  - key: consultation_id
+    value: ''
+  - key: doctor_id
+    value: ''
+  - key: prescription_id
+    value: ''
+  - key: report_id
+    value: ''
+  - key: upload_url
+    value: ''
+  - key: object_key
+    value: ''
+  - key: report_type
+    value: medical_report
+  - key: original_filename
+    value: qa_sample_report.pdf
+  - key: content_type
+    value: application/pdf
+  - key: file_size
+    value: '1024'
+  - key: doctor_name
+    value: Dr. QA Doctor
+  - key: doctor_specialization
+    value: General Medicine
+  - key: patient_phone
+    value: '9876543210'
+  - key: patient_city
+    value: Chennai
+  - key: patient_state
+    value: Tamil Nadu
+  - key: appointment_date
+    value: '2026-12-20'
+  - key: booking_date
+    value: '2026-12-20'
+  - key: booking_session
+    value: MORNING
+  - key: ai_message
+    value: Summarize the last consultation for this patient
+  - key: admin_user_id
+    value: ''
+  - key: admin_doctor_id
+    value: ''
+  - key: admin_document_id
+    value: ''
+  - key: user_status
+    value: ACTIVE
+  - key: doctor_status
+    value: ACTIVE

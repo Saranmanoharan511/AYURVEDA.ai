@@ -1,0 +1,7 @@
+$kind: http-request
+description: Invalidates the patient access token in Cognito. Run this last or re-login afterwards.
+url: "{{base_url}}/api/v1/auth/logout"
+method: POST
+headers:
+  Authorization: Bearer {{patient_token}}
+order: 7000

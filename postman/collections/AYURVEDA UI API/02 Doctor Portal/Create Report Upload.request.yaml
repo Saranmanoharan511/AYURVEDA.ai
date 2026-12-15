@@ -1,0 +1,28 @@
+$kind: http-request
+description: Creates the report record and returns a presigned S3 upload_url. file_size is sent as a number.
+url: "{{base_url}}/api/v1/documents/reports"
+method: POST
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{doctor_token}}
+body:
+  type: text
+  content: |-
+    {
+      "consultation_id": "{{consultation_id}}",
+      "patient_id": "{{patient_id}}",
+      "report_type": "{{report_type}}",
+      "original_filename": "{{original_filename}}",
+      "content_type": "{{content_type}}",
+      "file_size": {{file_size}}
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+      const json = pm.response.json();
+      pm.environment.set('report_id', json.report_id);
+      pm.environment.set('upload_url', json.upload_url);
+      pm.environment.set('object_key', json.object_key);
+    language: text/javascript
+order: 14000

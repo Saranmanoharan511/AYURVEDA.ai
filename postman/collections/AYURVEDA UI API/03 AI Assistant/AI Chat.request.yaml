@@ -1,0 +1,18 @@
+$kind: http-request
+description: Doctor-facing AI chat. If patient_id/consultation_id are empty strings, edit the body or leave them out for a general question.
+url: "{{base_url}}/api/v1/ai/chat"
+method: POST
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{doctor_token}}
+body:
+  type: text
+  content: |-
+    {
+      "message": "{{ai_message}}",
+      "patient_id": "{{patient_id}}",
+      "consultation_id": "{{consultation_id}}",
+      "context": {},
+      "history": []
+    }
+order: 1000

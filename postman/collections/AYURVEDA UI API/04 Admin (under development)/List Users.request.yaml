@@ -1,0 +1,14 @@
+$kind: http-request
+url: "{{base_url}}/api/v1/admin/users?page=1&page_size=50"
+method: GET
+headers:
+  Authorization: Bearer {{admin_token}}
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+      const json = pm.response.json();
+      const users = json.users || [];
+      if (users.length > 0) pm.environment.set('admin_user_id', users[0].id);
+    language: text/javascript
+order: 2000

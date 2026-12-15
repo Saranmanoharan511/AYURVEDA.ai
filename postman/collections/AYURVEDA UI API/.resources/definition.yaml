@@ -1,0 +1,2 @@
+$kind: collection
+description: Postman collection for AYURVEDA.ai APIs used by the frontend UI. Import the AYURVEDA QA environment, set base_url and credentials, run Auth first to populate tokens, then use the Patient/Doctor/Admin folders.

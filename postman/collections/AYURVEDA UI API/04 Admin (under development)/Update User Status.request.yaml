@@ -1,0 +1,14 @@
+$kind: http-request
+description: Destructive/admin action. user_status can be ACTIVE, BLOCKED, or SUSPENDED. Run List Users first.
+url: "{{base_url}}/api/v1/admin/users/{{admin_user_id}}/status"
+method: PUT
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{admin_token}}
+body:
+  type: text
+  content: |-
+    {
+      "status": "{{user_status}}"
+    }
+order: 3000

@@ -1,0 +1,15 @@
+$kind: http-request
+description: Partial settings update. Edit the body to avoid changing booking/maintenance flags unintentionally.
+url: "{{base_url}}/api/v1/admin/settings"
+method: PUT
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{admin_token}}
+body:
+  type: text
+  content: |-
+    {
+      "booking_enabled": true,
+      "maintenance_mode": false
+    }
+order: 7000

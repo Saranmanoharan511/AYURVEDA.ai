@@ -1,0 +1,6 @@
+$kind: http-request
+url: "{{base_url}}/api/v1/clinical/consultations/{{consultation_id}}/reports"
+method: GET
+headers:
+  Authorization: Bearer {{doctor_token}}
+order: 12000

@@ -1,0 +1,19 @@
+$kind: http-request
+url: "{{base_url}}/api/v1/clinical/patients/{{patient_id}}/consultations"
+method: GET
+headers:
+  Authorization: Bearer {{doctor_token}}
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+      const json = pm.response.json();
+      pm.environment.set('patient_id', json.id);
+      pm.environment.set('client_id', json.client_id);
+      const cons = json.consultations || [];
+      if (cons.length > 0) {
+        pm.environment.set('consultation_id', cons[0].id);
+        if (cons[0].doctor_id) pm.environment.set('doctor_id', cons[0].doctor_id);
+      }
+    language: text/javascript
+order: 4000

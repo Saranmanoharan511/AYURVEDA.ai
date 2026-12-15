@@ -1,0 +1,10 @@
+$kind: http-request
+description: Run Create Report Upload first. Then in Body select binary/file and choose qa-automation/test_data/files/qa_sample_report.pdf (or any PDF). The Content-Type must match the report upload.
+url: "{{upload_url}}"
+method: PUT
+headers:
+  Content-Type: "{{content_type}}"
+body:
+  type: file
+  content: {}
+order: 15000

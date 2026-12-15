@@ -1,0 +1,14 @@
+$kind: http-request
+url: "{{base_url}}/api/v1/clinical/patients/me"
+method: GET
+headers:
+  Authorization: Bearer {{patient_token}}
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+      const json = pm.response.json();
+      pm.environment.set('patient_id', json.id);
+      pm.environment.set('client_id', json.client_id);
+    language: text/javascript
+order: 1000

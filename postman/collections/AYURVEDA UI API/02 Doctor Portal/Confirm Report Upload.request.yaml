@@ -1,0 +1,13 @@
+$kind: http-request
+description: Confirms the S3 upload and queues document processing. Run after the presigned PUT succeeds.
+url: "{{base_url}}/api/v1/documents/reports/{{report_id}}/confirm"
+method: POST
+headers:
+  Authorization: Bearer {{doctor_token}}
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+      pm.test('upload completed', () => pm.expect(pm.response.json().upload_status).to.eql('COMPLETED'));
+    language: text/javascript
+order: 16000

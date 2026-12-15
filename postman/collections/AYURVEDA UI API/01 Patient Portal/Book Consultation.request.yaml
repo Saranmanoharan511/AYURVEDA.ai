@@ -1,0 +1,25 @@
+$kind: http-request
+url: "{{base_url}}/api/v1/clinical/consultations"
+method: POST
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{patient_token}}
+body:
+  type: text
+  content: |-
+    {
+      "reason": "Follow-up consultation",
+      "description": "Postman exploration booking",
+      "scheduled_date": "{{booking_date}}",
+      "session": "{{booking_session}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+      const json = pm.response.json();
+      pm.environment.set('consultation_id', json.id);
+      pm.environment.set('patient_id', json.patient_id);
+      pm.environment.set('doctor_id', json.doctor_id);
+    language: text/javascript
+order: 4000

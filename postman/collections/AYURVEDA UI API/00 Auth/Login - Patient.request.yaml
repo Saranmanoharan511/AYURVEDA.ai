@@ -1,0 +1,23 @@
+$kind: http-request
+url: "{{base_url}}/api/v1/auth/login"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "email": "{{patient_email}}",
+      "password": "{{patient_password}}",
+      "expected_role": "patient"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status is 200', () => pm.response.to.have.status(200));
+      const json = pm.response.json();
+      pm.environment.set('patient_token', json.access_token);
+      pm.environment.set('patient_refresh_token', json.refresh_token || '');
+      pm.test('has access token', () => pm.expect(json).to.have.property('access_token'));
+    language: text/javascript
+order: 2000

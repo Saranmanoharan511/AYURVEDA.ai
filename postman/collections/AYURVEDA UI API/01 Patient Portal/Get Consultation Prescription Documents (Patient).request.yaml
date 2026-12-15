@@ -1,0 +1,6 @@
+$kind: http-request
+url: "{{base_url}}/api/v1/clinical/consultations/{{consultation_id}}/prescription-documents"
+method: GET
+headers:
+  Authorization: Bearer {{patient_token}}
+order: 6000

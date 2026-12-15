@@ -1,0 +1,38 @@
+$kind: http-request
+description: Body mirrors the IntakeForm payload. Edit values as needed.
+url: "{{base_url}}/api/v1/clinical/consultations/{{consultation_id}}/intake"
+method: PUT
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{doctor_token}}
+body:
+  type: text
+  content: |-
+    {
+      "prakriti": "Vata-Pitta",
+      "vikriti": ["Vata Aggravation"],
+      "vitals": {
+        "height_cm": "170",
+        "weight_kg": "65",
+        "bp_systolic": "120",
+        "bp_diastolic": "80",
+        "pulse": "72",
+        "temp_value": "98.6",
+        "temp_unit": "F",
+        "spo2": "98",
+        "rbs": "110",
+        "waist_cm": "80",
+        "hip_cm": "95"
+      },
+      "ashtavidha": {},
+      "assessment": {
+        "agni": "Sama",
+        "koshtha": "Madhyama",
+        "ama": "Niraama",
+        "nadi_pariksha": "SAMA",
+        "dhatus": ["Rasa", "Rakta"],
+        "srotas": ["Annavaha"]
+      },
+      "panchakarma_notes": "Postman exploration intake"
+    }
+order: 8000

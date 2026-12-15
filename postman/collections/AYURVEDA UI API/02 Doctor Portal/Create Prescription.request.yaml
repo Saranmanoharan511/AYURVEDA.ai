@@ -1,0 +1,23 @@
+$kind: http-request
+url: "{{base_url}}/api/v1/clinical/consultations/{{consultation_id}}/prescriptions"
+method: POST
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{doctor_token}}
+body:
+  type: text
+  content: |-
+    {
+      "name": "Triphali Churna",
+      "aushadha_kala": "NISHI",
+      "anupana": "Warm water",
+      "notes": "Postman exploration prescription"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('status is 201', () => pm.response.to.have.status(201));
+      const json = pm.response.json();
+      pm.environment.set('prescription_id', json.id);
+    language: text/javascript
+order: 10000

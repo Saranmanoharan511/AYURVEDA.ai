@@ -1,0 +1,13 @@
+$kind: http-request
+url: "{{base_url}}/api/v1/clinical/consultations/{{consultation_id}}/status"
+method: PUT
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{doctor_token}}
+body:
+  type: text
+  content: |-
+    {
+      "started_at": "{{$isoTimestamp}}"
+    }
+order: 6000

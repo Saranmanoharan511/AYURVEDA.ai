@@ -1,0 +1,16 @@
+$kind: http-request
+description: Partial update. Edit the body to match the fields you want to change.
+url: "{{base_url}}/api/v1/clinical/patients/me"
+method: PUT
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{patient_token}}
+body:
+  type: text
+  content: |-
+    {
+      "phone": "{{patient_phone}}",
+      "city": "{{patient_city}}",
+      "state": "{{patient_state}}"
+    }
+order: 2000

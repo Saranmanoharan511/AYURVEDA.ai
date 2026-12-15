@@ -1,0 +1,8 @@
+$kind: http-request
+name: Get Current User (/auth/me)
+description: Uses patient_token by default. Change the Authorization header to doctor_token or admin_token to check other roles.
+url: "{{base_url}}/api/v1/auth/me"
+method: GET
+headers:
+  Authorization: Bearer {{patient_token}}
+order: 6000

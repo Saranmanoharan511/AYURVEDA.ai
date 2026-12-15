@@ -1,0 +1,15 @@
+$kind: http-request
+description: Partial update. Edit the body before sending if you do not want to change the doctor name/specialization.
+url: "{{base_url}}/api/v1/clinical/doctors/me"
+method: PUT
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{doctor_token}}
+body:
+  type: text
+  content: |-
+    {
+      "name": "{{doctor_name}}",
+      "specialization": "{{doctor_specialization}}"
+    }
+order: 2000

@@ -1,0 +1,15 @@
+$kind: http-request
+description: Sends selected reports/prescription PDFs by email. Set report_ids/prescription_document_ids to empty arrays to send all completed documents.
+url: "{{base_url}}/api/v1/clinical/consultations/{{consultation_id}}/send-documents"
+method: POST
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{doctor_token}}
+body:
+  type: text
+  content: |-
+    {
+      "report_ids": ["{{report_id}}"],
+      "prescription_document_ids": []
+    }
+order: 17000
