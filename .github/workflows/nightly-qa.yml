@@ -17,6 +17,8 @@ jobs:
       QA_USER_PASSWORD: ${{ secrets.QA_USER_PASSWORD }}
       QA_REQUEST_TIMEOUT: "30"
       QA_HEADLESS: "true"
+      QA_CLEANUP_ENABLED: "true"
+      QA_CLEANUP_RETENTION_DAYS: "7"
     steps:
       - name: Checkout QA branch
         uses: actions/checkout@v4
@@ -76,6 +78,10 @@ jobs:
           done
           echo "QA frontend check timed out"
           exit 1
+
+      - name: Sweep stale QA test data
+        working-directory: qa-automation
+        run: python -m utils.db_cleanup --sweep --older-than-days "${QA_CLEANUP_RETENTION_DAYS:-7}"
 
       - name: Run full QA automation suite
         working-directory: qa-automation

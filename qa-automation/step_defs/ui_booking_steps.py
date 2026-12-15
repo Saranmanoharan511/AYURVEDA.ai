@@ -25,7 +25,7 @@ def open_booking_tab(driver, frontend_url, scenario_state):
 
 
 @when("I select an available booking date")
-def select_booking_date(driver, frontend_url, scenario_state, patient_api_client, db_session):
+def select_booking_date(driver, frontend_url, scenario_state, patient_api_client, db_session, run_tag):
     patient = patient_api_client.get("/api/v1/clinical/patients/me").json()
     patient_id = patient["id"]
     today = date.today()
@@ -36,7 +36,7 @@ def select_booking_date(driver, frontend_url, scenario_state, patient_api_client
         today.replace(day=1).isoformat(),
         today.replace(day=last_day).isoformat(),
     )
-    slot = ui_booking_slot(occupied)
+    slot = ui_booking_slot(occupied, run_tag=run_tag)
     scenario_state["booking_slot"] = slot
     scenario_state["patient_dashboard"].select_calendar_day(slot["date_key"])
     modal = BookingModal(driver, frontend_url)

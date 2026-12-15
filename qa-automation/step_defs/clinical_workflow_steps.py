@@ -12,10 +12,10 @@ def workflow_clients_authenticated(patient_api_client, doctor_api_client):
 
 
 @when("the patient books a consultation for the doctor workflow")
-def book_workflow_consultation(patient_api_client, scenario_state):
+def book_workflow_consultation(patient_api_client, scenario_state, run_tag):
     payload = booking_payload(
-        unique_reason("Clinical workflow"),
-        "Automated clinical workflow regression",
+        unique_reason("Clinical workflow", run_tag),
+        run_tag.note("Automated clinical workflow regression"),
         future_booking_date(),
         "MORNING",
     )
@@ -49,7 +49,7 @@ def complete_workflow_consultation(doctor_api_client, scenario_state):
 
 
 @when("the doctor saves intake data")
-def save_workflow_intake(doctor_api_client, scenario_state):
+def save_workflow_intake(doctor_api_client, scenario_state, run_tag):
     consultation_id = scenario_state["workflow_consultation_id"]
     scenario_state["workflow_response"] = doctor_api_client.put(
         f"/api/v1/clinical/consultations/{consultation_id}/intake",
@@ -57,12 +57,13 @@ def save_workflow_intake(doctor_api_client, scenario_state):
             "prakriti": "VATA",
             "vitals": {"height_cm": 170, "weight_kg": 70},
             "assessment": {"chief_complaint": "QA regression"},
+            "panchakarma_notes": run_tag.note("QA regression intake"),
         },
     )
 
 
 @when("the doctor adds a prescription")
-def add_workflow_prescription(doctor_api_client, scenario_state):
+def add_workflow_prescription(doctor_api_client, scenario_state, run_tag):
     consultation_id = scenario_state["workflow_consultation_id"]
     response = doctor_api_client.post(
         f"/api/v1/clinical/consultations/{consultation_id}/prescriptions",
@@ -70,7 +71,7 @@ def add_workflow_prescription(doctor_api_client, scenario_state):
             "name": "Triphala Churna",
             "aushadha_kala": "PRAGBHAKTA",
             "anupana": "Warm water",
-            "notes": "QA regression prescription",
+            "notes": run_tag.note("QA regression prescription"),
         },
     )
     scenario_state["workflow_response"] = response

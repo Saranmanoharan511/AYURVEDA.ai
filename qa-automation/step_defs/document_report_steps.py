@@ -7,14 +7,15 @@ REPORT_PATH = Path(__file__).resolve().parents[1] / "test_data" / "files" / "qa_
 
 
 @when("the doctor requests a report upload for the booked consultation")
-def request_report_upload(doctor_api_client, scenario_state):
+def request_report_upload(doctor_api_client, scenario_state, run_tag):
+    filename = run_tag.filename(REPORT_PATH.name)
     response = doctor_api_client.post(
         "/api/v1/documents/reports",
         json={
             "consultation_id": scenario_state["workflow_consultation_id"],
             "patient_id": scenario_state["workflow_patient_id"],
             "report_type": "medical_report",
-            "original_filename": REPORT_PATH.name,
+            "original_filename": filename,
             "content_type": "application/pdf",
             "file_size": REPORT_PATH.stat().st_size,
         },
@@ -24,6 +25,8 @@ def request_report_upload(doctor_api_client, scenario_state):
         data = response.json()
         scenario_state["workflow_report_id"] = data["report_id"]
         scenario_state["workflow_upload_url"] = data["upload_url"]
+        scenario_state["workflow_object_key"] = data.get("object_key")
+        scenario_state["workflow_report_filename"] = filename
 
 
 @when("the test uploads the report file to the presigned URL")

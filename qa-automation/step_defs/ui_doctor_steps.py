@@ -24,10 +24,10 @@ def authenticate_doctor_browser(driver, frontend_url, doctor_auth):
 
 
 @when("the patient books a consultation for the UI workflow")
-def book_ui_workflow_consultation(patient_api_client, scenario_state):
+def book_ui_workflow_consultation(patient_api_client, scenario_state, run_tag):
     payload = booking_payload(
-        unique_reason("Clinical UI workflow"),
-        "Automated UI workflow regression",
+        unique_reason("Clinical UI workflow", run_tag),
+        run_tag.note("Automated UI workflow regression"),
         future_booking_date(),
         "MORNING",
     )

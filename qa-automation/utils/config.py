@@ -18,6 +18,8 @@ class Settings:
     user_password: str = _env("QA_USER_PASSWORD", "")
     request_timeout: int = int(_env("QA_REQUEST_TIMEOUT", "30"))
     headless: bool = _env("QA_HEADLESS", "true").lower() == "true"
+    cleanup_enabled: bool = _env("QA_CLEANUP_ENABLED", "true").lower() in ("1", "true", "yes")
+    cleanup_retention_days: int = int(_env("QA_CLEANUP_RETENTION_DAYS", "7"))
 
 
 settings = Settings()

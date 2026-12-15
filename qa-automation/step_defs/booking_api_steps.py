@@ -15,12 +15,12 @@ def _post_booking(patient_api_client, scenario_state, payload, key="booking_resp
 
 
 @when(parsers.parse("the patient books a consultation for a future date in the {session} session"))
-def book_future_slot(patient_api_client, scenario_state, session):
+def book_future_slot(patient_api_client, scenario_state, session, run_tag):
     scheduled_date = future_booking_date()
-    reason = unique_reason("API smoke booking")
+    reason = unique_reason("API smoke booking", run_tag)
     payload = booking_payload(
         reason,
-        "Automated API smoke booking",
+        run_tag.note("Automated API smoke booking"),
         scheduled_date,
         session,
     )
@@ -31,22 +31,26 @@ def book_future_slot(patient_api_client, scenario_state, session):
 
 
 @when(parsers.parse("the patient attempts to book with an empty reason for a future date in the {session} session"))
-def book_empty_reason(patient_api_client, scenario_state, session):
-    payload = booking_payload("", "Automated API smoke booking", future_booking_date(), session)
+def book_empty_reason(patient_api_client, scenario_state, session, run_tag):
+    payload = booking_payload("", run_tag.note("Automated API smoke booking"), future_booking_date(), session)
     _post_booking(patient_api_client, scenario_state, payload)
 
 
 @when("the patient attempts to book with a scheduled date but no session")
-def book_missing_session(patient_api_client, scenario_state):
-    payload = booking_payload(unique_reason("API smoke booking"), "Automated API smoke booking", future_booking_date())
+def book_missing_session(patient_api_client, scenario_state, run_tag):
+    payload = booking_payload(
+        unique_reason("API smoke booking", run_tag),
+        run_tag.note("Automated API smoke booking"),
+        future_booking_date(),
+    )
     _post_booking(patient_api_client, scenario_state, payload)
 
 
 @when(parsers.parse("the patient attempts to book for a past date in the {session} session"))
-def book_past_date(patient_api_client, scenario_state, session):
+def book_past_date(patient_api_client, scenario_state, session, run_tag):
     payload = booking_payload(
-        unique_reason("API smoke booking"),
-        "Automated API smoke booking",
+        unique_reason("API smoke booking", run_tag),
+        run_tag.note("Automated API smoke booking"),
         (date.today() - timedelta(days=1)).isoformat(),
         session,
     )
@@ -54,10 +58,10 @@ def book_past_date(patient_api_client, scenario_state, session):
 
 
 @when("the patient attempts to book the same date and session again")
-def book_duplicate_slot(patient_api_client, scenario_state):
+def book_duplicate_slot(patient_api_client, scenario_state, run_tag):
     payload = booking_payload(
-        unique_reason("API smoke booking"),
-        "Automated API smoke booking",
+        unique_reason("API smoke booking", run_tag),
+        run_tag.note("Automated API smoke booking"),
         scenario_state["booking_date"],
         scenario_state["booking_session"],
     )
